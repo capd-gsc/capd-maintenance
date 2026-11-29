@@ -437,6 +437,28 @@ function jobCard(q) {
     <span class="jc-s">${esc(q.symptom)}</span>
     <span class="jc-meta"><span>${esc(jobType(q))}</span><span>${fd(q.created_at)}</span>${OPEN(q.status) ? `<span>ถัดไป: <b>${esc(ownerText(q))}</b></span>` : ''}</span></button>`;
 }
+// สิ่งที่ฉันต้องทำต่อในใบงานนี้ (ชื่อปุ่มในการ์ดหน้าหลัก)
+function nextAct(q) {
+  switch (q.status) {
+    case 'pending_fd': return q.job_type === 'purchase' ? 'พิจารณาคำขอซื้อ' : 'อนุมัติซ่อม / ส่งกลับ';
+    case 'returned': return 'แก้ไขแล้วส่งใหม่';
+    case 'wait_admin': return 'แจ้งซ่อม SAP / K2';
+    case 'ext_repair': return !q.external_ref && isAdmin() && !canFD(q.machine_no) ? 'ใส่เลขที่ SAP / K2' : 'สรุปผลและปิดงาน';
+    case 'quotation': return q.job_type === 'pmcal' && !q.action_at ? 'เริ่มดำเนินการ PM / CAL' : 'ใส่ใบเสนอราคา / MEMO';
+    case 'memo_rejected': return 'แก้ MEMO แล้วส่งใหม่';
+    case 'memo_approval': return 'พิจารณา MEMO';
+    case 'po_vendor': return !q.po_no ? 'ออก PO' : q.job_type === 'purchase' ? 'รับของเข้า' : 'นัด Vendor / ปิดงาน';
+    default: return 'เปิดดู';
+  }
+}
+function taskCards(rows, empty) {
+  if (!rows.length) return `<div class="empty">${empty}</div>`;
+  return `<div class="tcards">${rows.map(q => { const m = M(q.machine_no); return `<article class="tcard u-b-${esc(q.urgency)}">
+    <div class="tc-top"><span class="u-${esc(q.urgency)} tc-u">${esc(q.urgency)}</span>${q.machine_down ? '<span class="pill s-rej">เครื่องหยุด</span>' : ''}${holdPill(q)}<span class="sub">${esc(q.id)} · ${fd(q.created_at)}</span></div>
+    <b class="tc-m">${q.machine_no ? esc(q.machine_no) + ' · ' : ''}${esc(String(q.symptom || '').slice(0, 80))}</b>
+    <span class="sub">${q.machine_no ? esc(m.machine_name || '') + ' · ' : ''}${esc(jobType(q))}</span>
+    <button class="btn tc-go" data-open="${esc(q.id)}" data-goact="1">${esc(nextAct(q))}</button></article>`; }).join('')}</div>`;
+}
 function taskTable(rows, empty = 'ไม่มีรายการ', cardsOnly = false) {
   if (!rows.length) return `<div class="empty">${empty}</div>`;
   const cards = `<div class="jobs ${cardsOnly ? '' : 'mob-only'}">${rows.map(jobCard).join('')}</div>`;
@@ -463,19 +485,26 @@ const VIEWS = {
     if (isOp()) return opHome();
     const t = myTasks(), open = D.requests.filter(q => OPEN(q.status)), rem = myReminders();
     const crit = open.filter(q => q.urgency === 'Critical').length, soon = rem.filter(q => daysLeft(q.due_date) <= 30).length;
-    const tile = (ic, tone, n, label, nav) => `<button class="tile ${tone}" ${nav ? `data-nav="${nav}"` : ''}><span class="ti">${ic}</span><b data-count="${n}">${n}</b><span>${label}</span></button>`;
     const pl = planList(), onTime = pl.filter(x => x.days >= 0).length;
+    const apprN = D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
+    const ckTodo = D.hasChecklist ? ckMachines().filter(m => !ckToday(m.machine_no)).length : 0;
+    const sc = (ic, label, sub, attr, n, tone = '') => `<button class="sc ${tone}" ${attr}><span class="sc-i">${ic}</span><span class="sc-t"><b>${label}</b><small>${sub}</small></span>${n ? `<i class="sc-n" data-count="${n}">${n}</i>` : ''}</button>`;
+    const shortcuts = [
+      sc(IC.qr, 'สแกน QR', 'แจ้งซ่อม · ตรวจ · ดูเครื่อง', 'data-scanqr', 0, 'sc-main'),
+      canCreate() ? sc(IC.plus, 'แจ้งซ่อม', 'เปิดใบงานใหม่', 'data-nav="new"', 0) : '',
+      role() === 'manager' && !isAdmin() ? '' : sc(IC.approve, 'งานรอฉัน', t.length ? 'กดเพื่อดูรายการ' : 'ไม่มีงานค้าง', 'data-hometab="mine"', t.length),
+      apprN ? sc(IC.approve, 'รออนุมัติ', role() === 'manager' ? 'MEMO รอคุณ' : 'ใบงานรอ FD', 'data-hometab="appr"', apprN, 'sc-warn') : '',
+      crit ? sc(IC.warn, 'Critical ค้าง', 'ใบงานด่วนที่ยังเปิด', 'data-nav="list"', crit, 'sc-bad') : '',
+      ckTodo ? sc(IC.approve, 'ตรวจเครื่อง', 'ยังไม่ตรวจวันนี้', 'data-nav="checks"', ckTodo) : '',
+      sc(IC.cal, 'PM / CAL', soon ? 'ครบใน 30 วัน' : 'ดูแผน', 'data-nav="cal"', soon),
+      canCreate() && D.hasParts ? sc(IC.parts, 'อะไหล่', 'เบิก · ขอซื้อ', 'data-nav="parts"', 0) : ''
+    ].filter(Boolean).join('');
     return `<div class="hello"><h1>สวัสดี, ${esc(String(S.me.full_name || S.me.email).split(' ')[0])}</h1><span class="sub">${esc(roleText(S.me))}${t.length ? ` · มี ${t.length} งานรอคุณ` : ' · ไม่มีงานค้าง'}</span></div>
-    <div class="tiles">
-      ${tile(IC.approve, 't-info', t.length, 'งานรอฉัน', '')}
-      ${tile(IC.list, 't-ok', open.length, 'ใบงานที่ยังเปิด', 'list')}
-      ${tile(IC.warn, crit ? 't-bad alert' : 't-bad', crit, 'Critical ที่ยังเปิด', 'list')}
-      ${tile(IC.cal, 't-warn', soon, 'PM/CAL ใน 30 วัน', 'cal')}
-    </div>
+    <div class="shortcuts">${shortcuts}</div>
     ${rem.length ? `<div class="remind"><b>${IC.cal} PM / CAL ที่ต้องเริ่มดำเนินการ</b>${rem.map(q => { const d = daysLeft(q.due_date); return `<div class="rrow" data-open="${esc(q.id)}"><span class="tier t${tierOf(d)}">ขั้น ${tierOf(d)}</span><span><b>${esc(q.machine_no)}</b> ${esc(q.pmcal_kind)} ครบกำหนด ${fd(q.due_date)} · ${d < 0 ? 'เกิน ' + (-d) : 'อีก ' + d} วัน</span><span class="sub">${esc(nm(q.assignee))}</span></div>`; }).join('')}</div>` : ''}
     <div class="home-grid">
-      <section class="stack">${canCreate() ? `<div class="sec-h"><span class="sp"></span><button class="btn hide-desk" data-nav="new">${IC.plus} แจ้งซ่อม</button></div>` : ''}
-        ${(() => { const fdRows = D.requests.filter(q => q.status === 'pending_fd').sort((a, b) => canFD(b.machine_no) - canFD(a.machine_no)), memoRows = D.requests.filter(q => q.status === 'memo_approval' && (isAdmin() || q.memo_approvers[q.memo_step] === S.me.email)); const showAll = isAdmin() || is('foreman_day', 'manager'); return tabs('home', [['mine', 'งานของฉัน', taskTable(t, 'ไม่มีงานค้างสำหรับคุณ', true), t.length], showAll ? ['appr', 'รออนุมัติทั้งหมด', `<h3 class="sec" style="margin-top:4px">ใบแจ้งซ่อมรอ Foreman Day อนุมัติ (${fdRows.length})</h3>${taskTable(fdRows, 'ไม่มีใบงานรออนุมัติ', true)}<h3 class="sec">MEMO รอ${isAdmin() ? ' Manager' : 'คุณ'}อนุมัติ (${memoRows.length})</h3>${taskTable(memoRows, 'ไม่มี MEMO รออนุมัติ', true)}`, fdRows.length + memoRows.length] : null]); })()}
+      <section class="stack" id="homeTasks">
+        ${(() => { const fdRows = D.requests.filter(q => q.status === 'pending_fd').sort((a, b) => canFD(b.machine_no) - canFD(a.machine_no)), memoRows = D.requests.filter(q => q.status === 'memo_approval' && (isAdmin() || q.memo_approvers[q.memo_step] === S.me.email)); const showAll = isAdmin() || is('foreman_day', 'manager'); return tabs('home', [['mine', 'สิ่งที่ต้องทำตอนนี้', taskCards(t, 'ไม่มีงานค้างสำหรับคุณ', true), t.length], showAll ? ['appr', 'รออนุมัติทั้งหมด', `<h3 class="sec" style="margin-top:4px">ใบแจ้งซ่อมรอ Foreman Day อนุมัติ (${fdRows.length})</h3>${taskTable(fdRows, 'ไม่มีใบงานรออนุมัติ', true)}<h3 class="sec">MEMO รอ${isAdmin() ? ' Manager' : 'คุณ'}อนุมัติ (${memoRows.length})</h3>${taskTable(memoRows, 'ไม่มี MEMO รออนุมัติ', true)}`, fdRows.length + memoRows.length] : null]); })()}
       </section>
       <div class="stack">
         ${ckBox()}
@@ -807,7 +836,8 @@ const VIEWS = {
 /* ---------- steps + memo chain ---------- */
 /* ---------- ส่วนประกอบหน้าจอ: เมนู ⋯ · แท็บ · แถบปุ่มล่างจอ ---------- */
 // เมนู ⋯ รวมปุ่มที่ใช้ไม่บ่อย (items = ปุ่ม html ที่ว่างได้)
-const moreMenu = items => { const it = items.filter(Boolean); return it.length ? `<details class="more"><summary aria-label="คำสั่งเพิ่มเติม">⋯</summary><div class="menu">${it.join('')}</div></details>` : ''; };
+// คำสั่งของหน้า: แสดงเป็นปุ่มให้เห็นทั้งหมด (เดิมซ่อนใน ⋯ แล้วผู้ใช้หาไม่เจอ)
+const moreMenu = items => { const it = items.filter(Boolean); return it.length ? `<div class="tools ${it.length > 2 ? 'tools-row' : ''}" role="group" aria-label="คำสั่งของหน้านี้">${it.join('')}</div>` : ''; };
 // แท็บ: list = [[key, label, html, count?]] · จำแท็บที่เลือกไว้ต่อกลุ่ม
 S.tab = S.tab || {};
 function tabs(group, list) {
@@ -2894,7 +2924,9 @@ function closeModal() { $('#modal')?.remove(); }
 /* ---------- bind ---------- */
 function bind() {
   $$('[data-nav]').forEach(b => b.onclick = e => { e.preventDefault(); S.view = b.dataset.nav; S.photos = []; render(); window.scrollTo(0, 0); });
-  $$('[data-open]').forEach(r => r.onclick = e => { e.preventDefault(); openDetail(r.dataset.open); });
+  $$('[data-open]').forEach(r => r.onclick = e => { e.preventDefault(); if (r.dataset.goact) S.goAct = true; openDetail(r.dataset.open); });
+  $$('[data-hometab]').forEach(b => b.onclick = () => { S.tab.home = b.dataset.hometab; render(); $('#homeTasks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+  if (S.goAct && S.view === 'detail') { const a = $('.box.action'); if (a) { S.goAct = false; setTimeout(() => a.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); } }
   $$('[data-filter]').forEach(b => b.onclick = () => { S.filter = b.dataset.filter; render(); });
   $$('[data-kind]').forEach(b => b.onclick = () => { S.docKind = b.dataset.kind; render(); });
   $$('[data-act]').forEach(b => b.onclick = () => act(b.dataset.act));
