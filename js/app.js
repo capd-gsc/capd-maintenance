@@ -224,7 +224,7 @@ function myReminders() {
 }
 
 /* ---------- files ---------- */
-function shrink(file, max = 1600) {
+function shrink(file, max = 1280) {
   return new Promise(res => {
     const r = new FileReader();
     r.onload = () => { const img = new Image(); img.onload = () => { const s = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); c.toBlob(b => res(b), 'image/jpeg', 0.82); }; img.onerror = () => res(null); img.src = r.result; };
