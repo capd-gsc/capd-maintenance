@@ -20,7 +20,7 @@ const OPT = {
   interval: [1, 2, 3, 4, 6, 12, 24, 36],
   docKind: ['คู่มือ PDF', 'SOP/WI', 'Drawing', 'วิดีโอ', 'วิธีแก้ปัญหาเบื้องต้น', 'Certificate', 'อื่นๆ']
 };
-const ROLES = { member: 'Member', foreman_shift: 'Foreman Shift', foreman_day: 'Foreman Day', manager: 'Manager', admin: 'Admin', operator: 'ผู้ใช้เครื่อง' };
+const ROLES = { member: 'Member', foreman_shift: 'Foreman Shift', foreman_day: 'Foreman Day', manager: 'Manager', admin: 'Admin (แจ้ง SAP/K2 · PO)', operator: 'ผู้ใช้เครื่อง' };
 const SL = { pending_fd: 'รอ Foreman Day อนุมัติ', returned: 'ส่งกลับแก้ไข', wait_admin: 'รอ Admin แจ้งซ่อม', ext_repair: 'RMT/FM กำลังซ่อม', quotation: 'ขอใบเสนอราคา / MEMO', memo_approval: 'รอ Manager อนุมัติ MEMO', memo_rejected: 'MEMO ไม่อนุมัติ', po_vendor: 'ออก PO / นัด Vendor', closed: 'ปิดงาน', cancelled: 'ยกเลิก' };
 const SCLS = { pending_fd: 's-wait', returned: 's-rej', wait_admin: 's-queue', ext_repair: 's-work', quotation: 's-queue', memo_approval: 's-wait', memo_rejected: 's-rej', po_vendor: 's-test', closed: 's-done', cancelled: 's-done' };
 const STATUS_ORDER = ['pending_fd', 'returned', 'wait_admin', 'ext_repair', 'quotation', 'memo_approval', 'memo_rejected', 'po_vendor', 'closed', 'cancelled'];
@@ -109,9 +109,12 @@ const shortClash = (val, email) => { for (const a of aliases(val)) { const u = D
 const nm = e => { if (!e) return '-'; if (e === 'system') return 'ระบบ (PM/CAL อัตโนมัติ)'; const p = D.profiles.find(x => x.email === e); return p?.full_name || String(e).split('@')[0]; };
 const pill = s => `<span class="pill ${SCLS[s] || ''}">${esc(SL[s] || s)}</span>`;
 const role = () => S.me?.role || 'member';
-const isAdmin = () => role() === 'admin' || !!S.me?.is_admin;            // บทบาท Admin หรือ ติ๊กสิทธิ์ Admin
-const is = (...rs) => rs.includes(role()) || (rs.includes('admin') && isAdmin());
-const roleText = u => (ROLES[u?.role] || u?.role || '') + (u?.is_admin && u.role !== 'admin' ? ' + Admin' : '') + (u?.role === 'foreman_day' ? ' (' + (u.fd_type || 'สำรองทุกประเภท') + ')' : '');
+// ผู้ดูแลระบบ = ติ๊ก "ผู้ดูแลระบบ" (สิทธิ์ทุกอย่าง: ผู้ใช้ เครื่องจักร ตั้งค่า แก้/ลบใบงาน)
+const isAdmin = () => !!S.me?.is_admin;
+// งานของ Admin (บทบาท): รับงานจาก Foreman ไปแจ้งซ่อมในระบบภายนอก SAP / K2 และออก PO · ผู้ดูแลระบบทำแทนได้
+const isSap = () => role() === 'admin' || isAdmin();
+const is = (...rs) => rs.some(r => r === 'admin' ? isAdmin() : r === role());   // 'admin' ในที่นี้ = ผู้ดูแลระบบ
+const roleText = u => (ROLES[u?.role] || u?.role || '') + (u?.is_admin ? ' + ผู้ดูแลระบบ' : '') + (u?.role === 'foreman_day' ? ' (' + (u.fd_type || 'สำรองทุกประเภท') + ')' : '');
 // Foreman Day ตามประเภทเครื่อง: เครื่องทดสอบ → FD เครื่องทดสอบ, อื่นๆ (เครื่องจักร / Mold / อื่นๆ) → FD เครื่องจักร (ตรงกับ public.fd_for)
 const fdTypeOf = no => M(no).machine_type === 'เครื่องทดสอบ' ? 'เครื่องทดสอบ' : 'เครื่องจักร';
 const fdOfType = t => D.profiles.find(p => p.role === 'foreman_day' && p.active !== false && p.fd_type === t)?.email || null;
@@ -127,7 +130,7 @@ const parentTag = m => m.parent_machine ? `<span class="sub">อุปกรณ�
 const lowParts = () => D.parts.filter(x => x.active !== false && x.min_qty != null && Number(x.stock) <= Number(x.min_qty));
 const qty = v => Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
 const isFD = () => is('foreman_day', 'admin');
-const canCreate = () => is('member', 'foreman_shift', 'foreman_day', 'admin');
+const canCreate = () => is('member', 'foreman_shift', 'foreman_day', 'admin') || role() === 'admin';
 const canReport = () => canCreate() || role() === 'operator';   // ผู้ใช้เครื่องแจ้งซ่อมได้ (ใบงานไปรอ Foreman อนุมัติ)
 // นอกเวลา Admin: 17:00–08:00 และเสาร์–อาทิตย์ (ตรงกับ public.night_now)
 const nightNow = () => { const d = new Date(), h = d.getHours(), w = d.getDay(); return h >= 17 || h < 8 || w === 0 || w === 6; };
@@ -163,7 +166,9 @@ function owner(q) {
   }
 }
 const ownerText = q => { const o = owner(q); return [...o.roles.map(r => ROLES[r]), ...o.emails.filter(Boolean).map(nm)].join(' + ') || '-'; };
-const isMine = q => { const o = owner(q); return o.emails.includes(S.me.email) || o.roles.includes(role()) || (o.roles.includes('admin') && isAdmin()); };
+const isMine = q => { const o = owner(q); return o.emails.includes(S.me.email) || o.roles.includes(role()) || (o.roles.includes('admin') && isAdmin() && !hasSapDesk()); };
+// มีคนบทบาท Admin หรือยัง (ถ้ายังไม่มี งาน SAP / K2 และ PO ขึ้นในงานของผู้ดูแลระบบแทน)
+const hasSapDesk = () => D.profiles.some(p => p.role === 'admin' && p.active !== false);
 
 /* ---------- data ---------- */
 async function loadAll() {
@@ -457,7 +462,7 @@ function nextAct(q) {
     case 'pending_fd': return q.job_type === 'purchase' ? 'พิจารณาคำขอซื้อ' : 'อนุมัติซ่อม / ส่งกลับ';
     case 'returned': return 'แก้ไขแล้วส่งใหม่';
     case 'wait_admin': return 'แจ้งซ่อม SAP / K2';
-    case 'ext_repair': return !q.external_ref && isAdmin() && !canFD(q.machine_no) ? 'ใส่เลขที่ SAP / K2' : 'สรุปผลและปิดงาน';
+    case 'ext_repair': return !q.external_ref && isSap() && !canFD(q.machine_no) ? 'ใส่เลขที่ SAP / K2' : 'สรุปผลและปิดงาน';
     case 'quotation': return q.job_type === 'pmcal' && !q.action_at ? 'เริ่มดำเนินการ PM / CAL' : 'ใส่ใบเสนอราคา / MEMO';
     case 'memo_rejected': return 'แก้ MEMO แล้วส่งใหม่';
     case 'memo_approval': return 'พิจารณา MEMO';
@@ -755,13 +760,13 @@ const VIEWS = {
     return `<div class="h-row"><h1>ผู้ใช้และสิทธิ์</h1><span class="sub">${D.profiles.length} คน · ใช้งาน ${activeUsers().length}</span>
       <label class="btn ghost" for="uImport" style="cursor:pointer">นำเข้าผู้ใช้จาก Excel</label><input id="uImport" type="file" accept=".xlsx,.xls" hidden><button class="btn" id="backupBtn">สำรองข้อมูลทั้งหมด</button></div>
     <div class="note" style="margin-bottom:14px">กด <b>สำรองข้อมูลทั้งหมด</b> สัปดาห์ละครั้ง แล้วเก็บไฟล์ไว้ในโฟลเดอร์ของแผนก (ใบงาน, ประวัติ, เครื่องจักร, ผู้ใช้, เอกสาร อยู่ในไฟล์ Excel เดียว) · ไฟล์รูปและเอกสารแนบไม่รวมอยู่ในไฟล์นี้</div>
-    <div class="note" style="margin-bottom:14px">ผู้ใช้เข้าระบบด้วยบัญชี Microsoft 365 ของบริษัท เฉพาะอีเมลในรายการนี้ที่ติ๊ก “ใช้งาน” เท่านั้นที่เข้าได้ · Foreman Day รับใบงานตามประเภทเครื่อง (Mold / อื่นๆ ใช้ของเครื่องจักร)</div>
-    <div class="tbl-wrap"><table><thead><tr><th>อีเมล</th><th>ชื่อที่แสดง</th>${hasShort() ? '<th title="อักษรย่อ/ชื่อเล่นในไฟล์ Excel เดิม ใส่ได้หลายชื่อคั่นด้วย , · ใช้จับคู่ตอนนำเข้า หน้าเว็บแสดงชื่อจริง">ชื่อย่อ</th>' : ''}<th>บทบาท</th><th>FD ดูแลประเภท</th><th>Admin</th><th>อนุมัติ MEMO</th><th>ใช้งาน</th>${hasNotify ? '<th>รับอีเมล</th>' : ''}<th></th></tr></thead><tbody>
+    <div class="note" style="margin-bottom:14px">ผู้ใช้เข้าระบบด้วยบัญชี Microsoft 365 ของบริษัท เฉพาะอีเมลในรายการนี้ที่ติ๊ก “ใช้งาน” เท่านั้นที่เข้าได้ · Foreman Day รับใบงานตามประเภทเครื่อง (Mold / อื่นๆ ใช้ของเครื่องจักร) · <b>บทบาท Admin</b> = รับงานจาก Foreman ไปแจ้งซ่อมใน SAP / K2 และออก PO เท่านั้น · <b>ผู้ดูแลระบบ</b> = ติ๊กเพิ่ม ได้สิทธิ์ทุกอย่าง (ผู้ใช้ เครื่องจักร ตั้งค่า แก้ / ลบใบงาน)</div>
+    <div class="tbl-wrap"><table><thead><tr><th>อีเมล</th><th>ชื่อที่แสดง</th>${hasShort() ? '<th title="อักษรย่อ/ชื่อเล่นในไฟล์ Excel เดิม ใส่ได้หลายชื่อคั่นด้วย , · ใช้จับคู่ตอนนำเข้า หน้าเว็บแสดงชื่อจริง">ชื่อย่อ</th>' : ''}<th>บทบาท</th><th>FD ดูแลประเภท</th><th title="สิทธิ์ทุกอย่าง: ผู้ใช้ เครื่องจักร ตั้งค่า แก้ / ลบใบงาน">ผู้ดูแลระบบ</th><th>อนุมัติ MEMO</th><th>ใช้งาน</th>${hasNotify ? '<th>รับอีเมล</th>' : ''}<th></th></tr></thead><tbody>
     ${D.profiles.map((p, i) => `<tr class="${p.active === false ? 'off' : ''}"><td>${esc(p.email)}</td>
       <td><label class="sr" for="pn${i}">ชื่อ</label><input id="pn${i}" class="inp" value="${esc(p.full_name || '')}"></td>${hasShort() ? `<td><label class="sr" for="psn${i}">ชื่อย่อ</label><input id="psn${i}" class="inp short-inp" maxlength="20" value="${esc(p.short_name || '')}" placeholder="เช่น MM หรือ TON, Pang"></td>` : ''}
       <td><label class="sr" for="pr${i}">บทบาท</label><select id="pr${i}" class="inp" data-rolesel="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${p.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
       <td><label class="sr" for="pf${i}">Foreman Day ดูแลประเภท</label>${fdSel('pf' + i, p.fd_type, p.role !== 'foreman_day')}</td>
-      <td class="c"><label class="sr" for="pa${i}">สิทธิ์ Admin</label><input id="pa${i}" type="checkbox" ${p.is_admin || p.role === 'admin' ? 'checked' : ''} ${p.role === 'admin' ? 'disabled' : ''}></td>
+      <td class="c"><label class="sr" for="pa${i}">ผู้ดูแลระบบ</label><input id="pa${i}" type="checkbox" ${p.is_admin ? 'checked' : ''}></td>
       <td class="c"><label class="sr" for="pm${i}">อนุมัติ MEMO</label><input id="pm${i}" type="checkbox" ${p.memo_approver ? 'checked' : ''}></td>
       <td class="c"><label class="sr" for="pact${i}">ใช้งาน</label><input id="pact${i}" type="checkbox" ${p.active !== false ? 'checked' : ''}></td>${hasNotify ? `<td class="c"><label class="sr" for="pne${i}">รับอีเมลแจ้งเตือน</label><input id="pne${i}" type="checkbox" ${p.notify_email !== false ? 'checked' : ''}></td>` : ''}
       <td class="row-actions"><button class="btn sm" data-psave="${i}">บันทึก</button><button class="btn ghost sm" data-pdel="${esc(p.email)}">ลบ</button></td></tr>`).join('')}
@@ -773,7 +778,7 @@ const VIEWS = {
       ${hasShort() ? '<div class="field"><label for="psShort">ชื่อย่อ (ในไฟล์ Excel เดิม)</label><input id="psShort" class="inp" maxlength="20" placeholder="เช่น MM หรือ TON, Pang"></div>' : ''}
       <div class="field"><label for="psRole">บทบาท</label><select id="psRole" class="inp" data-rolesel="ps">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
       <div class="field"><label for="psFd">Foreman Day ดูแลประเภท</label>${fdSel('psFd', '', true)}</div>
-      <div class="field"><span class="flabel">สิทธิ์เพิ่มเติม</span><label><input id="psAdmin" type="checkbox"> สิทธิ์ Admin</label><label><input id="psMemo" type="checkbox"> อนุมัติ MEMO ได้ (Manager App)</label></div>
+      <div class="field"><span class="flabel">สิทธิ์เพิ่มเติม</span><label><input id="psAdmin" type="checkbox"> ผู้ดูแลระบบ (สิทธิ์ทุกอย่าง)</label><label><input id="psMemo" type="checkbox"> อนุมัติ MEMO ได้ (Manager App)</label></div>
       <div class="full"><button class="btn" type="submit">เพิ่มผู้ใช้</button></div>
     </form>`;
   },
@@ -1251,7 +1256,7 @@ function vendorBox(no) {
     ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Vendor</th><th class="num">เสนอราคา</th><th class="num">ได้งาน</th><th class="num">ราคาล่าสุด</th><th class="num">ส่งของเฉลี่ย</th></tr></thead><tbody>${rows.map(([v, o]) => `<tr><td>${esc(v)}${v === sup ? ' <span class="sub">(Machine Master)</span>' : ''}</td><td class="num">${o.n}</td><td class="num">${o.won}</td><td class="num">${o.last ? num2(o.last.amount) + `<br><span class="sub">${esc(o.last.id)}</span>` : '-'}</td><td class="num">${o.leads.length ? Math.round(o.leads.reduce((a, b) => a + b, 0) / o.leads.length) + ' วัน' : '-'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="sub">ยังไม่มีข้อมูล Vendor</div>'}`;
 }
 function sapLaterBox(q) {
-  if (!isAdmin() || q.job_type !== 'normal' || q.external_ref || !['ext_repair', 'closed'].includes(q.status)) return '';
+  if (!isSap() || q.job_type !== 'normal' || q.external_ref || !['ext_repair', 'closed'].includes(q.status)) return '';
   return box(`Admin: ใส่เลขที่ ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} ภายหลัง (ซ่อมด่วนนอกเวลา)`, `<div class="form"><div class="field"><label for="slRef">เลขที่ใบแจ้งงาน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} *</label><input id="slRef" class="inp"></div></div>
     <div class="btns" style="margin-top:12px"><button class="btn ok" data-act="admin_ref">บันทึกเลขที่</button></div>`);
 }
@@ -1290,7 +1295,7 @@ function actions(q) {
         <div id="rtSelf" hidden style="margin-top:10px">${closeFields('rt', q)}</div>
         <div class="btns" style="margin-top:12px"><button class="btn" data-act="returned_go">บันทึก</button></div>`);
     case 'wait_admin':
-      if (!isAdmin()) return waitNote();
+      if (!isSap()) return waitNote();
       return box(`Admin: แจ้งซ่อม ${esc(q.repair_unit)} ผ่าน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'}`, `<div class="form">
         <div class="field"><label for="exRef">เลขที่ใบแจ้งงาน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} *</label><input id="exRef" class="inp"></div>
         <div class="field"><label for="exFiles">ภาพถ่าย / หลักฐานการแจ้ง</label><input id="exFiles" class="inp" type="file" multiple></div></div>
@@ -1313,7 +1318,7 @@ function actions(q) {
     }
     case 'po_vendor': {
       let html = '';
-      if (isAdmin() && !q.po_no) html += box('Admin: ออก PO', `<div class="form"><div class="field"><label for="poNo">เลขที่ PO *</label><input id="poNo" class="inp"></div><div class="field"><label for="poFiles">ไฟล์ PO</label><input id="poFiles" class="inp" type="file" multiple></div></div><div class="btns" style="margin-top:12px"><button class="btn ok" data-act="po_save">บันทึก PO</button></div>`);
+      if (isSap() && !q.po_no) html += box('Admin: ออก PO', `<div class="form"><div class="field"><label for="poNo">เลขที่ PO *</label><input id="poNo" class="inp"></div><div class="field"><label for="poFiles">ไฟล์ PO</label><input id="poFiles" class="inp" type="file" multiple></div></div><div class="btns" style="margin-top:12px"><button class="btn ok" data-act="po_save">บันทึก PO</button></div>`);
       if (q.job_type === 'purchase' && (q.assignee === me || canFD(q.machine_no) || isAdmin())) {
         html += box('รับของเข้า', q.po_no ? receiveForm(q) : '<div class="note">รับของได้หลังจาก Admin บันทึกเลขที่ PO แล้ว</div>');
       } else if (q.assignee === me || canFD(q.machine_no) || isAdmin()) {
@@ -2404,7 +2409,7 @@ async function importUsers(file) {
     if (!out.length) return toast('ไม่พบรายชื่อที่ถูกต้องในชีทผู้ใช้');
     { const seen = {}; for (const u of out) for (const a of aliases(u.short_name)) { if (seen[a] && seen[a] !== u.email) return toast(`ชื่อย่อ ${a} ซ้ำกัน: ${seen[a]} และ ${u.email} แก้ในไฟล์แล้วนำเข้าใหม่`); seen[a] = u.email; } }
     const merged = D.profiles.map(x => out.find(u => u.email === x.email) || x).concat(out.filter(u => !D.profiles.some(x => x.email === u.email)));
-    if (!merged.some(x => x.email === S.me.email && (x.role === 'admin' || x.is_admin))) return toast('ไฟล์นี้จะนำสิทธิ์ Admin ของคุณออก ให้ใส่ Y ในคอลัมน์สิทธิ์ Admin ของตัวเองก่อน');
+    if (!merged.some(x => x.email === S.me.email && x.is_admin)) return toast('ไฟล์นี้จะนำสิทธิ์ผู้ดูแลระบบของคุณออก ให้ใส่ Y ในคอลัมน์สิทธิ์ Admin ของตัวเองก่อน');
     const { error } = await sb.from('app_users').upsert(out);
     if (error) throw error;
     toast(`นำเข้าผู้ใช้ ${out.length} คน` + (bad.length ? ` · ข้าม ${bad.length} แถว (อีเมล/บทบาทไม่ถูกต้อง: ${bad.slice(0, 3).join(', ')})` : ''));
@@ -3011,7 +3016,7 @@ function bind() {
     if ($('#psn' + i)) { row.short_name = $('#psn' + i).value.trim() || null; const dup = shortClash(row.short_name, p.email); if (dup) return toast(`ชื่อย่อ ${dup[0]} ใช้กับ ${nm(dup[1].email)} แล้ว`); }
     if (row.role !== 'foreman_day') row.fd_type = null;
     if (admins(D.profiles.map(x => x.email === p.email ? { ...x, ...row } : x)) < 1) return toast('ต้องมีผู้ดูแลระบบ (Admin) อย่างน้อย 1 คน');
-    if (p.email === S.me.email && !(row.role === 'admin' || row.is_admin) ) return toast('นำสิทธิ์ Admin ของตัวเองออกไม่ได้ ให้ Admin คนอื่นทำ');
+    if (p.email === S.me.email && !row.is_admin) return toast('นำสิทธิ์ผู้ดูแลระบบของตัวเองออกไม่ได้ ให้ผู้ดูแลระบบคนอื่นทำ');
     const { error } = await sb.from('app_users').update(row).eq('email', p.email);
     if (error) return fail(error); toast('บันทึกแล้ว'); reload();
   });
@@ -3035,7 +3040,7 @@ function bind() {
     const { error } = await sb.from('app_users').insert({ email: em, full_name: $('#psName').value.trim() || null, ...(sh !== undefined ? { short_name: sh } : {}), role: r, fd_type: r === 'foreman_day' ? ($('#psFd').value || null) : null, is_admin: $('#psAdmin').checked, memo_approver: $('#psMemo').checked });
     if (error) return fail(error); toast('เพิ่มผู้ใช้แล้ว'); reload();
   };
-  $$('[data-rolesel]').forEach(sel => sel.onchange = () => { const k = sel.dataset.rolesel, f = $(k === 'ps' ? '#psFd' : '#pf' + k); f.disabled = sel.value !== 'foreman_day'; if (f.disabled) f.value = ''; const a = $(k === 'ps' ? '#psAdmin' : '#pa' + k); if (sel.value === 'admin') { a.checked = true; a.disabled = true; } else a.disabled = false; });
+  $$('[data-rolesel]').forEach(sel => sel.onchange = () => { const k = sel.dataset.rolesel, f = $(k === 'ps' ? '#psFd' : '#pf' + k); f.disabled = sel.value !== 'foreman_day'; if (f.disabled) f.value = ''; });
   $('#uImport') && ($('#uImport').onchange = e => { const f = e.target.files[0]; if (f) importUsers(f); e.target.value = ''; });
   $('#logout') && ($('#logout').onclick = async () => { await logout(); S.view = 'home'; renderLogin(); });
   $('#themeBtn') && ($('#themeBtn').onclick = cycleTheme);

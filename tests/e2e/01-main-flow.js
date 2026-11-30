@@ -36,7 +36,7 @@ ok(await p.locator(`[data-pane="home:mine"] [data-open="${B}"]`).count()===0,'FD
 await open(B);ok(await p.locator('[data-act=fd_approve]').count()===0,'FD เครื่องจักร has no approve button on T-01');
 await open(A);await p.click('input[name=apType][value=RMT]');await p.click('[data-act=fd_approve]');await W(500);ok(await st()==='รอ Admin แจ้งซ่อม','A approved → wait_admin');
 let a=await J(A);ok(a.approved_by==='user02@scg.com','approved_by set by DB');
-await as('user01@scg.com');ok((await p.textContent('.who')).includes('Member + Admin'),'member+admin flag shown');
+await as('user01@scg.com');ok((await p.textContent('.who')).includes('Member + ผู้ดูแลระบบ'),'member + system admin flag shown');
 await p.evaluate(()=>document.querySelector('.tnav [data-nav="home"]').click());await W(200);ok(await p.locator(`[data-pane="home:mine"] [data-open="${A}"]`).count()===1,'Admin flag user gets wait_admin task');
 await open(A);await p.fill('#exRef','SAP-100234');await p.click('[data-act=admin_report]');await W(500);ok(await st()==='RMT/FM กำลังซ่อม','A → ext_repair');
 await as('user02@scg.com');await open(A);await p.fill('#exFix','เปลี่ยน contactor');await p.fill('#exCost','3500');await p.click('[data-act=close_ext]');await W(500);

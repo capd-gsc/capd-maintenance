@@ -222,10 +222,19 @@ create or replace function public.cur_role() returns text
 language sql stable security definer set search_path = public as $$
   select role from public.app_users where email = public.my_email() and active
 $$;
+-- ผู้ดูแลระบบ (ติ๊ก is_admin): สิทธิ์ทุกอย่าง
 create or replace function public.cur_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select is_admin from public.app_users where email = public.my_email() and active), false)
+$$;
+-- บทบาท Admin: รับงานจาก Foreman ไปแจ้งซ่อมใน SAP / K2 และออก PO (ผู้ดูแลระบบทำแทนได้)
+create or replace function public.cur_sap() returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce((select role = 'admin' or is_admin from public.app_users where email = public.my_email() and active), false)
 $$;
+-- ย้ายจากรุ่นเดิม (บทบาท Admin เคยได้สิทธิ์ทุกอย่าง): ถ้ายังไม่มีใครเป็นผู้ดูแลระบบ ให้ Admin เดิมเป็นไว้ก่อน กันล็อกตัวเองออก
+update public.app_users set is_admin = true
+ where role = 'admin' and active and not exists (select 1 from public.app_users where is_admin and active);
 -- ประเภทที่ Foreman Day ดูแล: เครื่องทดสอบ → เครื่องทดสอบ, อื่นๆ (เครื่องจักร / Mold / อื่นๆ) → เครื่องจักร
 create or replace function public.fd_type_of(p_machine text) returns text
 language sql stable security definer set search_path = public as $$
@@ -289,6 +298,7 @@ declare
   me  text := public.my_email();
   r   text := coalesce(public.cur_role(), '');
   adm boolean := public.cur_admin();
+  sap boolean := public.cur_sap();
   sys boolean := coalesce(current_setting('capd.system', true), '') = '1';
   ok  boolean := false;
   step_app text;
@@ -339,6 +349,12 @@ begin
     raise exception 'ใบเสนอราคาและ MEMO ถูกล็อกหลังส่งอนุมัติแล้ว';
   end if;
 
+  -- Admin (บทบาท): ใส่เลขที่ SAP / K2 ภายหลัง และออก PO
+  if new.status = old.status and sap and (
+       (old.status in ('wait_admin','ext_repair') and public.only_changed(old, new, array['external_ref']))
+    or (old.status = 'po_vendor' and coalesce(old.po_no, '') = '' and public.only_changed(old, new, array['po_no','attachments']))) then
+    return new;
+  end if;
   if new.status = old.status then
     -- อัปเดตข้อมูลโดยไม่เปลี่ยนขั้น
     ok := case old.status
@@ -366,7 +382,7 @@ begin
          then (r = 'foreman_shift' or public.can_fd(old.machine_no)) and old.urgency = 'Critical' and public.night_now()
               and new.job_type = 'normal' and new.repair_unit in ('RMT','FM') and coalesce(new.external_ref, '') = ''
     when old.status = 'returned'      and new.status in ('pending_fd','closed')       then me = old.reporter or adm or r in ('foreman_shift','foreman_day')
-    when old.status = 'wait_admin'    and new.status = 'ext_repair'                   then adm
+    when old.status = 'wait_admin'    and new.status = 'ext_repair'                   then sap
     when old.status = 'ext_repair'    and new.status = 'closed'                       then public.can_fd(old.machine_no)
     when old.status in ('quotation','memo_rejected') and new.status = 'memo_approval' then me = old.assignee or adm or r = 'foreman_day'
     when old.status = 'memo_approval' and new.status in ('po_vendor','memo_rejected') then me = step_app
@@ -580,7 +596,9 @@ revoke all on public.notify_queue from anon, authenticated;
 -- ใครต้องทำต่อ ตามสถานะใบงาน (ตรงกับ owner() ในหน้าเว็บ)
 create or replace function public.next_actors(q public.requests) returns text[]
 language sql stable security definer set search_path = public as $$
-  with admins as (select coalesce(array_agg(email order by email), '{}') a from public.app_users where active and (role = 'admin' or is_admin))
+  -- งาน SAP / K2 และ PO แจ้งบทบาท Admin · ถ้ายังไม่มีใครเป็นบทบาท Admin แจ้งผู้ดูแลระบบแทน
+  with admins as (select coalesce((select array_agg(email order by email) from public.app_users where active and role = 'admin'),
+                                  (select array_agg(email order by email) from public.app_users where active and is_admin), '{}') a)
   select array_remove(case q.status
     when 'pending_fd'    then public.fds_for(q.machine_no)
     when 'ext_repair'    then public.fds_for(q.machine_no) || case when coalesce(q.external_ref, '') = '' then (select a from admins) else '{}'::text[] end

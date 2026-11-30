@@ -87,3 +87,26 @@ select as_user('user01@scg.com');
 insert into app_users(email, full_name, role) values ('newguy@scg.com','New','member');
 select expect_fail($$insert into app_users(email, role) values ('x@gmail.com','member')$$, 'non-scg');
 select count(*) from app_users;
+-- บทบาท Admin (แจ้ง SAP / K2 · ออก PO) แยกจากผู้ดูแลระบบ
+select as_user('user01@scg.com');
+insert into app_users(email, full_name, role) values ('desk@scg.com','Desk','admin');
+select as_user('user05@scg.com');
+insert into requests(id, machine_no, symptom) values ('RS','M-01','ทดสอบ Admin'), ('RT','M-01','ทดสอบ Admin 2');
+select as_user('user02@scg.com');
+update requests set status='wait_admin', job_type='normal', repair_unit='RMT' where id in ('RS','RT');
+do $$ begin if (select next_actors(r) from requests r where id='RT') <> array['desk@scg.com'] then raise exception 'wait_admin should notify the Admin role only'; end if; end $$;
+select as_user('desk@scg.com');
+do $$ begin if public.cur_admin() or not public.cur_sap() then raise exception 'Admin role should be SAP desk, not system admin'; end if; end $$;
+select expect_fail($$update requests set symptom='แก้' where id='RS'$$, 'Admin role edits job fields');
+update requests set status='ext_repair', external_ref='SAP-1' where id='RS';
+update requests set status='ext_repair' where id='RT';
+update requests set external_ref='SAP-2' where id='RT';
+select expect_fail($$update requests set status='closed' where id='RS'$$, 'Admin role closes repair');
+select expect_fail($$insert into app_users(email, role) values ('y@scg.com','member')$$, 'Admin role adds user');
+update machines set machine_name='desk' where machine_no='M-01';
+delete from requests where id='RS';
+do $$ begin
+  if (select machine_name from machines where machine_no='M-01') = 'desk' then raise exception 'Admin role edited a machine'; end if;
+  if not exists (select 1 from requests where id='RS' and status='ext_repair' and external_ref='SAP-1') then raise exception 'Admin role SAP step failed or job deleted'; end if;
+  if (select external_ref from requests where id='RT') is distinct from 'SAP-2' then raise exception 'Admin role SAP later failed'; end if;
+end $$;

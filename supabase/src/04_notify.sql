@@ -20,7 +20,9 @@ revoke all on public.notify_queue from anon, authenticated;
 -- ใครต้องทำต่อ ตามสถานะใบงาน (ตรงกับ owner() ในหน้าเว็บ)
 create or replace function public.next_actors(q public.requests) returns text[]
 language sql stable security definer set search_path = public as $$
-  with admins as (select coalesce(array_agg(email order by email), '{}') a from public.app_users where active and (role = 'admin' or is_admin))
+  -- งาน SAP / K2 และ PO แจ้งบทบาท Admin · ถ้ายังไม่มีใครเป็นบทบาท Admin แจ้งผู้ดูแลระบบแทน
+  with admins as (select coalesce((select array_agg(email order by email) from public.app_users where active and role = 'admin'),
+                                  (select array_agg(email order by email) from public.app_users where active and is_admin), '{}') a)
   select array_remove(case q.status
     when 'pending_fd'    then public.fds_for(q.machine_no)
     when 'ext_repair'    then public.fds_for(q.machine_no) || case when coalesce(q.external_ref, '') = '' then (select a from admins) else '{}'::text[] end
