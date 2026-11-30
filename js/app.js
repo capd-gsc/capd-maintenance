@@ -329,69 +329,83 @@ async function enter(session) {
 }
 
 /* =================== SHELL =================== */
-const NAV_ICON = { map: 'map', checks: 'approve', home: 'home', new: 'new', list: 'list', approve: 'approve', flow: 'flow', machine: 'machine', parts: 'parts', cal: 'cal', docs: 'docs', report: 'report', admin: 'admin' };
-// เมนู: งานประจำวันบน ข้อมูลอ้างอิงล่าง · "แจ้งซ่อม" เป็นปุ่ม · อนุมัติรวมในหน้าหลัก · Flow รวมในใบงาน
-function navGroups() {
-  if (isOp()) return [['ตรวจเครื่อง', [['home', 'หน้าหลัก'], ...(D.hasMap ? [['map', 'แผนผังเครื่อง']] : [])]]];
+const NAV_ICON = { vendors: 'user', map: 'map', checks: 'approve', home: 'home', new: 'new', list: 'list', approve: 'approve', flow: 'flow', machine: 'machine', parts: 'parts', cal: 'cal', docs: 'docs', report: 'report', admin: 'admin' };
+// เมนูหลัก 5 หมวด (แถบบนคอม · แถบล่างมือถือ) · item: [view, ชื่อ, คำอธิบาย, ตัวเลข, แท็บ 'group:key']
+const apprCount = () => D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
+function cats() {
+  if (isOp()) return [['op', 'ตรวจเครื่อง', [['home', 'หน้าหลัก', 'เครื่องที่ต้องตรวจวันนี้'], ...(D.hasMap ? [['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจ']] : [])]]];
+  const ck = D.hasChecklist;
   return [
-    ['งาน', [['home', 'หน้าหลัก', myTasks().length], ['list', 'ใบงาน'], ['cal', 'PM / CAL', myReminders().length]]],
-    ['เครื่องและอะไหล่', [['machine', 'เครื่องจักร'], ...(D.hasChecklist ? [['checks', 'ตรวจประจำวัน', isFD() ? ckNgToday() : 0]] : []), ...(D.hasMap ? [['map', 'แผนผังเครื่อง']] : []), ['parts', 'อะไหล่', canParts() ? lowParts().length : 0]]],
-    ['ข้อมูล', [['docs', 'คลังเอกสาร'], ['report', 'รายงาน']]]
-  ];
+    ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
+    ['plan', 'แผนบำรุงรักษา', [['cal', 'แผน PM / CAL', 'ปฏิทิน · พิมพ์ Tag · แผนรายปี', myReminders().length], ck ? ['checks', 'ตรวจเครื่องประจำวัน', 'Checklist ก่อนใช้งาน', isFD() ? ckNgToday() : 0, 'ck:today'] : null, D.hasMap ? ['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจวันนี้'] : null]],
+    ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], D.hasParts ? ['vendors', 'Vendor', 'ผู้ขาย · ผู้รับเหมา'] : null]],
+    ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
+    ['report', 'รายงาน', [['report', 'รายงานและสรุป', 'MTTR · Downtime · ค่าซ่อม · Export']]]
+  ].map(([k, l, it]) => [k, l, it.filter(Boolean)]);
 }
-function navItems() {
-  const nav = navGroups().flatMap(g => g[1]);
-  if (isAdmin()) nav.push(['admin', 'ผู้ใช้และสิทธิ์']);
-  return nav;
+const itemOn = it => S.view === it[0] && (!it[4] || (S.tab[it[4].split(':')[0]] || 'today') === it[4].split(':')[1]);
+// หมวดของหน้าปัจจุบัน (ใบงาน/Flow อยู่ใต้งานซ่อม · Dashboard เครื่องอยู่ใต้ข้อมูลหลัก)
+function curCat() {
+  const v = { detail: 'list', flow: 'list', scan: 'machine' }[S.view] || S.view;
+  const cs = cats();
+  return cs.find(c => c[2].some(it => it[0] === v && (!it[4] || itemOn(it)))) || cs.find(c => c[2].some(it => it[0] === v)) || cs[0];
 }
+const catBadge = c => c[2].reduce((a, it) => a + (it[3] || 0), 0);
+const navAttr = it => `data-nav="${it[0]}"${it[4] ? ` data-navtab="${it[4]}"` : ''}`;
 const CRUMBS = { map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
-const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (S.view === 'approve' && k === 'home') || (['scan', 'vendors'].includes(S.view) && k === 'machine');
+const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (['scan', 'vendors'].includes(S.view) && k === 'machine');
 function render() {
   if (!S.me) return renderLogin();
   if (isOp() && !['home', 'scan', 'map', 'new', 'detail'].includes(S.view)) S.view = 'home';
   dirty = false; lastSync = Date.now();
-  const nav = navItems(), more = nav.filter(([k]) => !['home', 'new', 'list', ...(isOp() ? ['map'] : [])].includes(k)), moreBadge = more.reduce((a, x) => a + (x[2] || 0), 0);
+  const cc = curCat(), cs = cats();
   const sub = S.view === 'detail' ? S.sel : S.view === 'scan' ? S.scanNo : esc(roleText(S.me));
-  const back = ['detail', 'scan'].includes(S.view);
+  const back = ['detail', 'scan'].includes(S.view), backTo = S.view === 'detail' ? 'list' : 'machine';
+  const menuItem = it => `<button ${navAttr(it)} class="tn-i ${itemOn(it) ? 'on' : ''}" role="menuitem"><span><b>${it[1]}</b><small>${it[2]}</small></span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`;
+  const page = (cc[2].find(itemOn) || [])[1] || CRUMBS[S.view];
+  const bmain = isOp() ? [] : [['home', 'งานซ่อม', IC.home, 'work'], ['cal', 'แผน PM', IC.cal, 'plan'], null, ['parts', 'อะไหล่', IC.parts, 'stock']];
   $('#app').innerHTML = `
   <div class="shell">
-    <aside class="side" aria-label="เมนูหลัก">
-      <div class="brand">${LOGO}<span>CAPD <b>Maintenance</b><small>${esc(C.ORG)}</small></span></div>
-      <nav class="side-nav">${canCreate() ? `<button data-nav="new" class="side-cta ${navOn('new') ? 'on' : ''}">${IC.plus}<span>แจ้งซ่อม</span></button>` : ''}${navGroups().map(([g, items]) => `<p class="side-g">${g}</p>${items.map(([k, l, b]) => `<button data-nav="${k}" class="${navOn(k) ? 'on' : ''}">${IC[NAV_ICON[k]]}<span>${l}</span>${b ? `<i class="badge">${b}</i>` : ''}</button>`).join('')}`).join('')}</nav>
-      ${isAdmin() ? `<nav class="side-nav side-admin"><button data-nav="admin" class="${navOn('admin') ? 'on' : ''}">${IC.admin}<span>ผู้ใช้และสิทธิ์</span></button></nav>` : ''}
-      <div class="side-foot">${TRIAL_USER ? '<span class="demo-flag" title="เข้าด้วยอีเมลอย่างเดียว ยังไม่ใช่ Login จริง">โหมดทดลอง</span>' : ''}<span class="sub">${esc(C.APP_NAME)} · ${esc(C.ORG)}${window.APP_VERSION ? " · v" + esc(window.APP_VERSION) : ""}</span></div>
-    </aside>
-    <div class="content">
-      <header class="topb">
-        <div class="tb-title">${back ? `<button class="iconbtn ghosty" data-nav="${S.view === 'detail' ? 'list' : 'machine'}" aria-label="กลับ">${IC.back}</button>` : `<span class="mob-only">${avatar(S.me.email)}</span>`}<div><b>${CRUMBS[S.view]}</b><small>${sub}</small></div></div>
-        <div class="sp"></div>
-        ${TRIAL_USER ? '<span class="demo-flag mob-only">ทดลอง</span>' : ''}
-        <button class="btn desk-only" data-scanqr>${IC.qr}<span>สแกน QR</span></button>
-        <button class="iconbtn ghosty" id="themeBtn" title="สลับธีม" aria-label="สลับธีมสว่าง/มืด">${isDark() ? IC.sun : IC.moon}</button>
-        <button class="iconbtn ghosty" id="refresh" title="รีเฟรชข้อมูล" aria-label="รีเฟรชข้อมูล">${IC.refresh}</button>
-        <div class="who desk-only">${avatar(S.me.email)}<span class="nm"><b>${esc(S.me.full_name || S.me.email)}</b><small>${esc(roleText(S.me))}</small></span></div>
-        <button class="iconbtn ghosty desk-only" id="logout" title="ออกจากระบบ" aria-label="ออกจากระบบ">${IC.out}</button>
-      </header>
-      <main class="main" id="main">${VIEWS[S.view]()}</main>
-    </div>
+    <header class="topb">
+      <div class="brand desk-only">${LOGO}<span>CAPD <b>Maintenance</b></span></div>
+      <div class="tb-title">${back ? `<button class="iconbtn ghosty" data-nav="${backTo}" aria-label="กลับ">${IC.back}</button>` : `<span>${avatar(S.me.email)}</span>`}<div><b>${CRUMBS[S.view]}</b><small>${sub}</small></div></div>
+      <nav class="tnav desk-only" aria-label="เมนูหลัก">${cs.map(c => c[2].length === 1 && c[0] !== 'op'
+        ? `<button ${navAttr(c[2][0])} class="tn-b ${cc[0] === c[0] ? 'on' : ''}">${c[1]}</button>`
+        : `<details class="tn" data-cat="${c[0]}"><summary class="tn-b ${cc[0] === c[0] ? 'on' : ''}">${c[1]}${catBadge(c) ? `<i class="badge">${catBadge(c)}</i>` : ''}<svg class="tn-c" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="tn-m" role="menu">${c[2].map(menuItem).join('')}</div></details>`).join('')}</nav>
+      <div class="sp"></div>
+      ${TRIAL_USER ? '<span class="demo-flag" title="เข้าด้วยอีเมลอย่างเดียว ยังไม่ใช่ Login จริง">โหมดทดลอง</span>' : ''}
+      ${canReport() && !isOp() ? `<button class="btn tb-cta desk-only" data-nav="new">${IC.plus}<span>แจ้งซ่อม</span></button>` : ''}
+      <button class="btn ghost tb-qr desk-only" data-scanqr>${IC.qr}<span>สแกน QR</span></button>
+      <button class="iconbtn ghosty" id="themeBtn" title="สลับธีม" aria-label="สลับธีมสว่าง/มืด">${isDark() ? IC.sun : IC.moon}</button>
+      <button class="iconbtn ghosty" id="refresh" title="รีเฟรชข้อมูล" aria-label="รีเฟรชข้อมูล">${IC.refresh}</button>
+      <div class="who desk-only">${avatar(S.me.email)}<span class="nm"><b>${esc(S.me.full_name || S.me.email)}</b><small>${esc(roleText(S.me))}</small></span></div>
+      <button class="iconbtn ghosty desk-only" id="logout" title="ออกจากระบบ" aria-label="ออกจากระบบ">${IC.out}</button>
+    </header>
+    <div class="crumbs desk-only">${back ? `<button class="btn ghost sm" data-nav="${backTo}">${IC.back}<span>กลับ</span></button>` : ''}<span>${cc[1]}</span><span aria-hidden="true">›</span><b>${page}</b>${back ? `<span class="sub">${sub}</span>` : ''}<span class="sp"></span><span class="sub">${esc(C.APP_NAME)}${window.APP_VERSION ? ' · v' + esc(window.APP_VERSION) : ''}</span></div>
+    ${!back && cc[2].length > 1 ? `<nav class="subnav mob-only" aria-label="${cc[1]}">${cc[2].map(it => `<button ${navAttr(it)} class="chip ${itemOn(it) ? 'on' : ''}">${it[1]}${it[3] ? ` <span class="tn">${it[3]}</span>` : ''}</button>`).join('')}</nav>` : ''}
+    <main class="main" id="main">${VIEWS[S.view]()}</main>
   </div>
   <nav class="bnav ${isOp() ? (D.hasMap ? 'op op4' : 'op') : ''}" aria-label="เมนูหลัก">
-    <button data-nav="home" class="${navOn('home') ? 'on' : ''}">${IC.home}<span>หน้าหลัก</span>${myTasks().length ? `<i class="badge">${myTasks().length}</i>` : ''}</button>
-    ${isOp() ? (D.hasMap ? `<button data-nav="map" class="${navOn('map') ? 'on' : ''}">${IC.map}<span>แผนผัง</span></button>` : '') : `<button data-nav="new" class="${navOn('new') ? 'on' : ''}">${IC.new}<span>แจ้งซ่อม</span></button>`}
-    <button data-scanqr class="fabw" aria-label="สแกน QR ที่เครื่อง"><span class="fab">${IC.qr}</span><span>สแกน</span></button>
-    ${isOp() ? '' : `<button data-nav="list" class="${navOn('list') ? 'on' : ''}">${IC.list}<span>ใบงาน</span></button>`}
-    <button id="moreBtn" class="${more.some(([k]) => navOn(k)) ? 'on' : ''}">${IC.more}<span>เมนู</span>${moreBadge ? `<i class="badge">${moreBadge}</i>` : ''}</button>
+    ${isOp() ? `<button data-nav="home" class="${navOn('home') ? 'on' : ''}">${IC.home}<span>หน้าหลัก</span></button>${D.hasMap ? `<button data-nav="map" class="${navOn('map') ? 'on' : ''}">${IC.map}<span>แผนผัง</span></button>` : ''}<button data-scanqr class="fabw" aria-label="สแกน QR ที่เครื่อง"><span class="fab">${IC.qr}</span><span>สแกน</span></button>`
+      : bmain.map(b => b ? (() => { const c = cs.find(x => x[0] === b[3]), n = c ? catBadge(c) : 0; return `<button data-nav="${b[0]}" class="${cc[0] === b[3] ? 'on' : ''}">${b[2]}<span>${b[1]}</span>${n ? `<i class="badge">${n}</i>` : ''}</button>`; })() : `<button data-scanqr class="fabw" aria-label="สแกน QR ที่เครื่อง"><span class="fab">${IC.qr}</span><span>สแกน</span></button>`).join('')
+        + `<button id="moreBtn" class="${['master', 'report'].includes(cc[0]) ? 'on' : ''}">${IC.more}<span>เมนู</span></button>`}
   </nav>`;
   bind();
 }
 function moreSheet() {
-  const nav = navItems().filter(([k]) => !['home', 'new', 'list'].includes(k));
   modal(`<div class="sheet-head">${avatar(S.me.email)}<div><b>${esc(S.me.full_name || S.me.email)}</b><div class="sub">${esc(roleText(S.me))}</div></div></div>
-    ${navGroups().map(([g, items]) => { const it = items.filter(([k]) => !['home', 'list'].includes(k)); return it.length ? `<p class="side-g">${g}</p><div class="sheet-grid">${it.map(([k, l, b]) => `<button data-nav="${k}" class="${navOn(k) ? 'on' : ''}">${IC[NAV_ICON[k]]}<span>${l}</span>${b ? `<i class="badge">${b}</i>` : ''}</button>`).join('')}</div>` : ''; }).join('')}
-    ${isAdmin() ? `<p class="side-g">ตั้งค่า</p><div class="sheet-grid"><button data-nav="admin" class="${navOn('admin') ? 'on' : ''}">${IC.admin}<span>ผู้ใช้และสิทธิ์</span></button></div>` : ''}
-    <div class="btns" style="margin-top:14px"><button class="btn ghost" id="logout2">${IC.out} ออกจากระบบ</button><button class="btn ghost" data-close>ปิด</button></div>`, 'sheet');
-  $$('#modal [data-nav]').forEach(b => b.onclick = () => { closeModal(); S.view = b.dataset.nav; render(); window.scrollTo(0, 0); });
+    ${cats().map(([, g, items]) => `<p class="side-g">${g}</p><div class="sheet-grid">${items.map(it => `<button ${navAttr(it)} class="${itemOn(it) ? 'on' : ''}">${IC[NAV_ICON[it[0]]] || ''}<span>${it[1]}</span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`).join('')}</div>`).join('')}
+    <p class="sub" style="margin-top:12px">${esc(C.APP_NAME)}${window.APP_VERSION ? ' · v' + esc(window.APP_VERSION) : ''}</p>
+    <div class="btns" style="margin-top:8px"><button class="btn ghost" id="logout2">${IC.out} ออกจากระบบ</button><button class="btn ghost" data-close>ปิด</button></div>`, 'sheet');
+  $$('#modal [data-nav]').forEach(b => b.onclick = () => { closeModal(); goNav(b); });
   $('#logout2').onclick = async () => { closeModal(); await logout(); S.view = 'home'; renderLogin(); };
+}
+// ปิดเมนู dropdown เมื่อกดที่อื่น
+document.addEventListener('click', e => { if (!e.target.closest('.tnav')) $$('.tnav details[open]').forEach(d => d.open = false); });
+// ไปหน้าตามปุ่มเมนู (รองรับปุ่มที่เปิดแท็บย่อย เช่น แบบฟอร์ม Checklist)
+function goNav(b) {
+  if (b.dataset.navtab) { const [g, k] = b.dataset.navtab.split(':'); S.tab[g] = k; }
+  S.view = b.dataset.nav; S.photos = []; render(); window.scrollTo(0, 0);
 }
 
 /* ---------- สแกน QR ในเว็บ (กล้องมือถือ) ---------- */
@@ -2923,7 +2937,13 @@ function closeModal() { $('#modal')?.remove(); }
 
 /* ---------- bind ---------- */
 function bind() {
-  $$('[data-nav]').forEach(b => b.onclick = e => { e.preventDefault(); S.view = b.dataset.nav; S.photos = []; render(); window.scrollTo(0, 0); });
+  $$('[data-nav]').forEach(b => b.onclick = e => { e.preventDefault(); goNav(b); });
+  $$('.tnav details').forEach(d => {
+    d.ontoggle = () => { if (d.open) $$('.tnav details').forEach(o => { if (o !== d) o.open = false; }); };
+    // เปิดเมนูหนึ่งอยู่แล้วเลื่อนเมาส์ไปหมวดอื่น = สลับเมนูให้เลย
+    d.querySelector('summary').onmouseenter = () => { if (!d.open && $('.tnav details[open]')) d.open = true; };
+  });
+  $$('.tnav .tn-b[data-nav]').forEach(b => b.onmouseenter = () => $$('.tnav details[open]').forEach(o => o.open = false));
   $$('[data-open]').forEach(r => r.onclick = e => { e.preventDefault(); if (r.dataset.goact) S.goAct = true; openDetail(r.dataset.open); });
   $$('[data-hometab]').forEach(b => b.onclick = () => { S.tab.home = b.dataset.hometab; render(); $('#homeTasks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
   if (S.goAct && S.view === 'detail') { const a = $('.box.action'); if (a) { S.goAct = false; setTimeout(() => a.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); } }

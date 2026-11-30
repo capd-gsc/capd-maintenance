@@ -11,10 +11,10 @@ await p.route('**fonts.googleapis.com/**',r=>r.fulfill({body:'',contentType:'tex
 await p.goto(require('../lib/env.js').url);await p.waitForTimeout(400);const W=ms=>p.waitForTimeout(ms||500);
 const ok=(c,l)=>console.log((c?'PASS ':'FAIL ')+l);
 const as=async e=>{if(await p.locator('#logout').count()){await p.click('#logout');await W(700)}await p.fill('#trEmail',e);await p.click('#fTrial button');await W(900)};
-const open=async id=>{await p.click('.side-nav [data-nav="list"]');await W(150);await p.click('[data-filter="all"]');await W(150);await p.click(`tr[data-open="${id}"]`);await W(600)};
+const open=async id=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="list"]').click());await W(150);await p.click('[data-filter="all"]');await W(150);await p.click(`tr[data-open="${id}"]`);await W(600)};
 const J=async id=>(await row('select * from requests where id=$1',[id]))[0];
 fs.writeFileSync('wrong.pdf','%PDF-1.4 wrong');fs.writeFileSync('right.pdf','%PDF-1.4 right');
-await as('user05@scg.com');await p.click('.side-nav [data-nav="new"]');await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','ทดสอบไฟล์');await p.setInputFiles('#nPhoto',['wrong.pdf','right.pdf']);await p.click('#bSubmit');await W(700);
+await as('user05@scg.com');await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','ทดสอบไฟล์');await p.setInputFiles('#nPhoto',['wrong.pdf','right.pdf']);await p.click('#bSubmit');await W(700);
 const A=(await p.textContent('.h-row h1')).trim();ok((await J(A)).attachments.length===2,'job created with 2 files');
 ok(await p.locator('[data-attdel]').count()===2,'reporter sees × on own files while pending');
 const x=p.locator('[data-attdel]').first();await x.click();await W(150);ok((await x.textContent())==='ลบ?','first click asks to confirm');await x.click();await W(700);

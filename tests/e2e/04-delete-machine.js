@@ -12,9 +12,9 @@ await p.goto(require('../lib/env.js').url);await p.waitForTimeout(400);const W=m
 const ok=(c,l)=>console.log((c?'PASS ':'FAIL ')+l);
 await p.fill('#trEmail','user01@scg.com');await p.click('#fTrial button');await W(900);
 // self-fix closed job on M-01 like the user's case
-await p.click('.side-nav [data-nav="new"]');await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','ทดลอง');await p.click('#nModeSelf');await p.fill('#sfFix','รีเซ็ต');await p.click('#bSubmit');await W(600);
+await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','ทดลอง');await p.click('#nModeSelf');await p.fill('#sfFix','รีเซ็ต');await p.click('#bSubmit');await W(600);
 const n0=(await row("select count(*)::int n from requests where machine_no='M-01'"))[0].n;console.log('   M-01 jobs (closed + auto PM):',n0);
-await p.click('.side-nav [data-nav="machine"]');await W(200);await p.click('[data-mdel="M-01"]');await W(400);
+await p.evaluate(()=>document.querySelector('.tnav [data-nav="machine"]').click());await W(200);await p.click('[data-mdel="M-01"]');await W(400);
 ok((await p.textContent('.modal')).includes(`${n0} ใบ`),'modal explains jobs blocking delete');await p.screenshot({path:'mdel.png'});
 await p.click('#mdGo');await W(600);ok((await row("select status from machines where machine_no='M-01'"))[0].status==='Inactive','option 1: machine set Inactive, history kept');
 await p.click('[data-mdel="M-01"]');await W(400);await p.check('input[name=mdMode][value=all]');await W(100);ok(await p.isDisabled('#mdGo'),'delete-all needs typed machine no');

@@ -12,12 +12,12 @@ await p.addInitScript(()=>{window.print=()=>{window.__printed=(window.__printed|
 await p.evaluate(()=>{window.print=()=>{window.__printed=(window.__printed||0)+1}});
 const ok=(c,l)=>console.log((c?'PASS ':'FAIL ')+l);
 const as=async e=>{if(await p.locator('#logout').count()){await p.click('#logout');await W(700);await p.evaluate(()=>{window.print=()=>{window.__printed=(window.__printed||0)+1}})}await p.fill('#trEmail',e);await p.click('#fTrial button');await W(900)};
-const open=async id=>{await p.click('.side-nav [data-nav="list"]');await W(150);await p.click('[data-filter="all"]');await W(150);await p.click(`tr[data-open="${id}"]`);await W(500)};
+const open=async id=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="list"]').click());await W(150);await p.click('[data-filter="all"]');await W(150);await p.click(`tr[data-open="${id}"]`);await W(500)};
 const toast=async()=>(await p.textContent('.toast').catch(()=>'')).trim();
 const J=async id=>(await row('select * from requests where id=$1',[id]))[0];
 const fill=async(i,v,n,a,l,x)=>{await p.fill('#qV'+i,v);await p.fill('#qN'+i,n);await p.fill('#qA'+i,a);await p.fill('#qL'+i,l);if(x)await p.fill('#qX'+i,x)};
 
-await as('user05@scg.com');await p.click('.side-nav [data-nav="new"]');await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','Gearbox เสียงดัง');await p.click('#bSubmit');await W(600);
+await as('user05@scg.com');await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','Gearbox เสียงดัง');await p.click('#bSubmit');await W(600);
 const A=(await p.textContent('.h-row h1')).trim();
 await as('user02@scg.com');await open(A);await p.click('input[name=apType][value=special]');await p.selectOption('#apAssignee','user14@scg.com');await p.click('[data-act=fd_approve]');await W(600);
 await as('user14@scg.com');await open(A);
@@ -39,7 +39,7 @@ await p.click('[data-act=memo_approve]');await W(600);
 await as('user10@scg.com');await open(A);await p.click('[data-act=memo_approve]');await W(600);ok((await J(A)).status==='po_vendor','both approved → po_vendor');
 await p.click('[data-memo]');await W(300);const t=await p.textContent('.memo-doc');ok((t.match(/อนุมัติในระบบ/g)||[]).length===2,'memo shows 2 in-system approvals');await p.screenshot({path:'memo-final.png'});await p.click('.modal [data-close]');await W(200);
 // forged submit with wrong vendor on a 2nd job
-await as('user05@scg.com');await p.click('.side-nav [data-nav="new"]');await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','Heater เสีย');await p.click('#bSubmit');await W(600);const B=(await p.textContent('.h-row h1')).trim();
+await as('user05@scg.com');await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','Heater เสีย');await p.click('#bSubmit');await W(600);const B=(await p.textContent('.h-row h1')).trim();
 await db.query("begin");await db.query("select set_config('capd.system','1',true)");await db.query("update requests set status='quotation', job_type='special', assignee='user14@scg.com' where id=$1",[B]);await db.query("commit");
 const forged=await q({op:'update',t:'requests',payload:{status:'memo_approval',vendor:'Fake',quotation_amount:1,quotes:[{vendor:'Real Co',amount:9000,chosen:true}],memo_approvers:['user09@scg.com'],memo_step:0},f:[['id',B]],order:[],email:'',headers:{'x-capd-user':'user14@scg.com'}});
 const bb=await J(B);ok(!forged.error&&bb.vendor==='Real Co'&&+bb.quotation_amount===9000,'DB overrides forged vendor/amount with chosen quote');
@@ -49,7 +49,7 @@ await as('user14@scg.com');await open(B);await fill(1,'Other Co','OC-1','8500','
 await p.check('input[name=mdR][value="2"]');await p.fill('#mfMemoNo','MEMO-26-032');await p.selectOption('#mfApp0','user09@scg.com');await p.click('[data-act=memo_submit]');await W(700);
 console.log('   toast:',await toast());const b2=await J(B);console.log('   ',b2.status,b2.vendor,b2.memo_round);ok(b2.status==='memo_approval'&&b2.vendor==='Other Co'&&b2.memo_round===bb.memo_round+1,'rejected memo edited and resubmitted (next round)');
 // machine dashboard vendor box
-await p.click('.side-nav [data-nav="machine"]');await W(200);await p.click('[data-scan="M-01"]');await W(400);const vb=await p.textContent('#main');ok(vb.includes('Vendor และราคา')&&vb.includes('Thai Drive')&&vb.includes('Siam Power'),'machine dashboard lists vendors');
+await p.evaluate(()=>document.querySelector('.tnav [data-nav="machine"]').click());await W(200);await p.click('[data-scan="M-01"]');await W(400);const vb=await p.textContent('#main');ok(vb.includes('Vendor และราคา')&&vb.includes('Thai Drive')&&vb.includes('Siam Power'),'machine dashboard lists vendors');
 await p.screenshot({path:'dash-vendor.png',fullPage:true});
 await open(A);await p.setViewportSize({width:390,height:844});await p.waitForTimeout(300);ok(!(await p.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth)),'no page-level horizontal scroll on phone');
 console.log('errors',errs);await b.close();await db.end();process.exit(0);})();

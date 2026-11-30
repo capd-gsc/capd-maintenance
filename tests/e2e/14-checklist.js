@@ -95,7 +95,7 @@ ok(!r.error&&(await one('select status from requests where id=$1',[CJ])).status=
 await p.goto(env.url);await W(400);
 await p.fill('#trEmail',OP);await p.click('#fTrial button');await W(1000);
 ok((await p.textContent('#main')).includes('สแกน QR ที่เครื่อง'),'operator lands on the check home page');
-ok(await p.locator('.side-nav [data-nav="list"]').count()===0&&await p.locator('.side-cta').count()===0,'operator menu has no jobs / แจ้งซ่อม');
+ok(await p.locator('.tnav [data-nav="list"]').count()===0&&await p.locator('.tb-cta').count()===0,'operator menu has no jobs / แจ้งซ่อม');
 await p.click(`[data-ck="${machine}"]`);await W(300);
 await p.click('#ckAllOk');await p.locator('input[name="ck1"][value="0"]').check({force:true});await p.fill('#ckn1','สายไฟชำรุด');
 await p.click('#ckGo');await W(900);
@@ -106,6 +106,6 @@ await p.screenshot({path:'checklist-operator.png',fullPage:true});
 // --- UI: admin sees today's status ---
 await p.click('#logout');await W(600);await p.fill('#trEmail',admin);await p.click('#fTrial button');await W(1000);
 ok((await p.textContent('#main')).includes('ตรวจก่อนใช้งานวันนี้'),'admin home shows today’s checks');
-await p.click('.side-nav [data-nav="checks"]');await W(500);
+await p.evaluate(()=>document.querySelector('.tnav [data-nav="checks"]').click());await W(500);
 ok((await p.textContent('#main')).includes('Op One'),'checks page lists who checked');
 console.log('errors',errs);await b.close();await db.end();process.exit(0);})();

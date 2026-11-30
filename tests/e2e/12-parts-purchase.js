@@ -15,7 +15,7 @@ const Q=(op,t,payload,f,e,extra)=>q({op,t,payload,f:f||[],order:[],email:'',head
 const stock=async pn=>Number((await one('select stock from spare_parts where part_no=$1',[pn])).stock);
 await p.goto(env.url);await W(400);
 const as=async e=>{if(await p.locator('#logout').count()){await p.click('#logout');await W(800)}await p.fill('#trEmail',e);await p.click('#fTrial button');await W(1000)};
-const nav=async v=>{await p.click(`.side-nav [data-nav="${v}"]`);await W(400)};
+const nav=async v=>{await p.evaluate(v=>document.querySelector(`.tnav [data-nav="${v}"]`).click(),v);await W(400)};
 const machine=(await one("select machine_no from machines where machine_type='เครื่องทดสอบ' limit 1")).machine_no;
 const fdTest=U(3),admin=U(1),member=U(21);
 
@@ -82,7 +82,7 @@ ok(j.status==='closed'&&t&&Number(t.qty)===-1&&t.machine_no===machine,'closing a
 ok(await stock('TS-GRIP')===6&&Number(j.cost_thb)>=2400,'stock 6, part cost added to the job');
 
 // --- accessory machines ---
-await as(admin);await p.click('.side-nav [data-nav="machine"]');await W(400);
+await as(admin);await p.evaluate(()=>document.querySelector('.tnav [data-nav="machine"]').click());await W(400);
 await p.click('#mAdd');await W(300);await p.fill('#mf-machine_no','ACC-01');await p.fill('#mf-machine_name','Extensometer');
 await p.selectOption('#mf-machine_type','เครื่องทดสอบ').catch(()=>{});await p.selectOption('#mf-parent_machine',machine);
 await p.fill('#mf-cal_last_date','2026-01-10');await p.selectOption('#mf-cal_interval_month','12').catch(()=>{});

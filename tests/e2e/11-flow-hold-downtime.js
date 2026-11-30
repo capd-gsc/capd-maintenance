@@ -11,13 +11,13 @@ await p.route('**fonts.googleapis.com/**',r=>r.fulfill({body:'',contentType:'tex
 const W=ms=>p.waitForTimeout(ms||500);const ok=(c,l)=>console.log((c?'PASS ':'FAIL ')+l);
 await p.goto(require('../lib/env.js').url);await W(400);
 const as=async e=>{if(await p.locator('#logout').count()){await p.click('#logout');await W(800)}await p.fill('#trEmail',e);await p.click('#fTrial button');await W(1000)};
-const open=async id=>{await p.click('.side-nav [data-nav="list"]');await W(200);await p.click('[data-filter="all"]');await W(200);await p.click(`tr[data-open="${id}"]`);await W(600)};
+const open=async id=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="list"]').click());await W(200);await p.click('[data-filter="all"]');await W(200);await p.click(`tr[data-open="${id}"]`);await W(600)};
 const J=async id=>(await row('select * from requests where id=$1',[id]))[0];
 const H=e=>({'x-capd-user':e});const U=n=>`user${String(n).padStart(2,'0')}@scg.com`;
 const local=d=>{const x=new Date(d),z=n=>String(n).padStart(2,'0');return `${x.getFullYear()}-${z(x.getMonth()+1)}-${z(x.getDate())}T${z(x.getHours())}:${z(x.getMinutes())}`};
 
 // open a job: search the machine, mark it stopped 2 hours ago
-await as(U(5));await p.click('.side-nav [data-nav="new"]');await W(300);
+await as(U(5));await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(300);
 await p.fill('#nMachineQ','UTM');await W(200);ok(await p.inputValue('#nMachine')==='T-01','typing in machine search picks the only match');
 ok(await p.locator('#nMachine option:not([hidden])').count()===2,'search hides machines that do not match');
 await p.check('#nDown');await W(100);ok(await p.isVisible('#nDownAt'),'machine-stop time appears when ticked');
@@ -32,7 +32,7 @@ await as(U(1));await open(A);ok(await p.locator('#qHold').count()===1,'admin see
 await p.click('#qHold');await W(200);await p.selectOption('#hdReason','รออะไหล่');await p.fill('#hdNote','สั่ง Load cell แล้ว');await p.click('#hdGo');await W(800);
 a=await J(A);ok(a.hold_reason==='รออะไหล่'&&a.hold_note==='สั่ง Load cell แล้ว'&&a.hold_since&&a.status==='wait_admin','job paused, status unchanged, pause time set by the database');
 ok((await p.textContent('.h-row')).includes('พัก: รออะไหล่'),'paused badge in the job header');
-await p.click('.side-nav [data-nav="list"]');await W(300);ok((await p.textContent('[data-filter="hold"]')).includes('1'),'list has a พักงาน filter with 1 job');
+await p.evaluate(()=>document.querySelector('.tnav [data-nav="list"]').click());await W(300);ok((await p.textContent('[data-filter="hold"]')).includes('1'),'list has a พักงาน filter with 1 job');
 ok((await p.textContent('[data-filter="down"]')).includes('1'),'list has a เครื่องหยุด filter with 1 job');
 // who may pause
 const r1=await q({op:'update',t:'requests',payload:{hold_reason:'อื่นๆ'},f:[['id',A]],order:[],email:'',headers:H(U(5))});ok(!!r1.error,'DB blocks the reporter from pausing');

@@ -12,9 +12,9 @@ await p.route('**fonts.googleapis.com/**',r=>r.fulfill({body:'',contentType:'tex
 const W=ms=>p.waitForTimeout(ms||500);const ok=(c,l)=>console.log((c?'PASS ':'FAIL ')+l);
 await p.goto(require('../lib/env.js').url);await W(400);
 const as=async e=>{if(await p.locator('#logout').count()){await p.click('#logout');await W(800)}await p.fill('#trEmail',e);await p.click('#fTrial button');await W(1000)};
-const open=async id=>{await p.click('.side-nav [data-nav="list"]');await W(200);await p.click('[data-filter="all"]');await W(200);await p.click(`tr[data-open="${id}"]`);await W(600)};
+const open=async id=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="list"]').click());await W(200);await p.click('[data-filter="all"]');await W(200);await p.click(`tr[data-open="${id}"]`);await W(600)};
 const J=async id=>(await row('select * from requests where id=$1',[id]))[0];
-const create=async(m,sym)=>{await p.click('.side-nav [data-nav="new"]');await W(200);await p.selectOption('#nMachine',m);await p.fill('#nSym',sym);await p.click('#bSubmit');await W(800);return (await p.textContent('.h-row h1')).trim()};
+const create=async(m,sym)=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(200);await p.selectOption('#nMachine',m);await p.fill('#nSym',sym);await p.click('#bSubmit');await W(800);return (await p.textContent('.h-row h1')).trim()};
 const H=e=>({'x-capd-user':e});
 
 // cancel by reporter before approval
@@ -34,12 +34,12 @@ const late=await q({op:'update',t:'requests',payload:{status:'cancelled',return_
 await as('user01@scg.com');await open(B);ok(await p.locator('#qCancel').count()===1,'admin sees ยกเลิกใบงาน after approval');
 await p.click('#qCancel');await W(200);await p.fill('#cxNote','เครื่องเลิกใช้');await p.click('#cxGo');await W(800);ok((await J(B)).status==='cancelled','admin cancels an approved job');
 // backup
-await p.click('.side-nav [data-nav="admin"]');await W(400);
+await p.evaluate(()=>document.querySelector('.tnav [data-nav="admin"]').click());await W(400);
 const [dl]=await Promise.all([p.waitForEvent('download'),p.click('#backupBtn')]);await dl.saveAs('backup.xlsx');
 const wb=X.readFile('backup.xlsx');ok(['requests','request_logs','machines','app_users','documents'].every(n=>wb.SheetNames.includes(n)),'backup has 5 sheets');
 ok(X.utils.sheet_to_json(wb.Sheets.requests).length===(await row('select count(*)::int n from requests'))[0].n,'backup has every job');
 // auto-refresh: a job opened elsewhere appears after a minute without pressing refresh
-await p.click('.side-nav [data-nav="list"]');await W(300);await p.click('[data-filter="all"]');await W(300);
+await p.evaluate(()=>document.querySelector('.tnav [data-nav="list"]').click());await W(300);await p.click('[data-filter="all"]');await W(300);
 const before=await p.locator('tr[data-open]').count();
 await q({op:'insert',t:'requests',payload:{machine_no:'T-01',symptom:'เปิดจากอีกเครื่อง',urgency:'High',status:'pending_fd'},f:[],order:[],email:'',headers:H('user06@scg.com')});
 await p.clock.fastForward(5000);await W(800);ok(await p.locator('tr[data-open]').count()===before,'no refresh before a minute');

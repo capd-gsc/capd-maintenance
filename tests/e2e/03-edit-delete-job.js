@@ -11,12 +11,12 @@ await p.route('**fonts.googleapis.com/**',r=>r.fulfill({body:'',contentType:'tex
 await p.goto(require('../lib/env.js').url);await p.waitForTimeout(400);const W=ms=>p.waitForTimeout(ms||400);
 const ok=(c,l)=>console.log((c?'PASS ':'FAIL ')+l);
 const as=async e=>{if(await p.locator('#logout').count()){await p.click('#logout');await W(600)}await p.fill('#trEmail',e);await p.click('#fTrial button');await W(800)};
-const open=async id=>{await p.click('.side-nav [data-nav="list"]');await W(150);await p.click('[data-filter="all"]');await W(150);await p.click(`tr[data-open="${id}"]`);await W(400)};
+const open=async id=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="list"]').click());await W(150);await p.click('[data-filter="all"]');await W(150);await p.click(`tr[data-open="${id}"]`);await W(400)};
 const J=async id=>(await row('select * from requests where id=$1',[id]))[0];
 const H={'x-capd-user':'user05@scg.com'};
 
 await as('user05@scg.com');
-await p.click('.side-nav [data-nav="new"]');await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','มอเตอร์ไม่หมุน');await p.click('#bSubmit');await W(600);
+await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','มอเตอร์ไม่หมุน');await p.click('#bSubmit');await W(600);
 const A=(await p.textContent('.h-row h1')).trim();
 ok(await p.locator('#qEdit').count()===1,'reporter sees แก้ไข while pending');ok(await p.locator('#qDel').count()===0,'reporter has no ลบ button');
 await p.click('#qEdit');await W(200);await p.fill('#ed-symptom','มอเตอร์ไม่หมุน มีกลิ่นไหม้');await p.selectOption('#ed-machine_no','T-01');await p.selectOption('#ed-urgency','Critical');await p.screenshot({path:'edit.png'});await p.click('#edSave');await W(600);

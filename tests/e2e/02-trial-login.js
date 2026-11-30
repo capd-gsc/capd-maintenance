@@ -13,12 +13,12 @@ await p.goto(URL);await p.waitForTimeout(400);const W=ms=>p.waitForTimeout(ms||4
 const ok=(c,l)=>console.log((c?'PASS ':'FAIL ')+l);
 const as=async e=>{if(await p.locator('#logout').count()){await p.click('#logout');await W(600)}await p.fill('#trEmail',e);await p.click('#fTrial button');await W(800)};
 const st=async()=>(await p.textContent('.h-row .pill')).trim();
-const open=async id=>{await p.click('.side-nav [data-nav="list"]');await W(150);await p.click('[data-filter="all"]');await W(150);await p.click(`tr[data-open="${id}"]`);await W(400)};
+const open=async id=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="list"]').click());await W(150);await p.click('[data-filter="all"]');await W(150);await p.click(`tr[data-open="${id}"]`);await W(400)};
 ok(await p.locator('#fTrial').count()===1&&await p.locator('#bMs').count()===1,'login shows trial form + Microsoft button');
 await p.screenshot({path:'login-trial.png'});
 await as('outsider@scg.com');ok((await p.textContent('.err')).includes('ยังไม่มีสิทธิ์'),'trial: unknown email rejected');
-await as('user05@scg.com');ok((await p.textContent('.side-foot')).includes('โหมดทดลอง'),'trial banner shown');
-await p.click('.side-nav [data-nav="new"]');await W(150);await p.selectOption('#nMachine','T-01');await p.fill('#nSym','ค่าเพี้ยน');await p.setInputFiles('#nPhoto','quote.pdf').catch(()=>{});await p.click('#bSubmit');await W(600);
+await as('user05@scg.com');ok((await p.textContent('.topb')).includes('โหมดทดลอง'),'trial banner shown');
+await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine','T-01');await p.fill('#nSym','ค่าเพี้ยน');await p.setInputFiles('#nPhoto','quote.pdf').catch(()=>{});await p.click('#bSubmit');await W(600);
 const A=(await p.textContent('.h-row h1')).trim();ok(/^MR-/.test(A),'trial FS created '+A);ok((await row('select reporter from requests where id=$1',[A]))[0].reporter==='user05@scg.com','reporter recorded from trial email');
 await p.reload();await W(800);ok((await p.textContent('.who')).includes('Foreman Shift'),'trial login survives reload');
 await as('user02@scg.com');await open(A);ok(await p.locator('[data-act=fd_approve]').count()===0,'trial: wrong-type FD has no approve button');
