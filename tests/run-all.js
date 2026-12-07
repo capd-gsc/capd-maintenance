@@ -69,7 +69,7 @@ async function resetDb(mode) {
       if (s.mode === 'guard') { pass = blocked.length; if (pass < 14) fail.push(`expected 14 blocked attempts, got ${pass}`); }
       else {
         const file = ['.js', '.mjs'].map(x => path.join(__dirname, 'e2e', s.name + x)).find(f => fs.existsSync(f));
-        const r = spawnSync(process.execPath, [file], { cwd: OUT, env: { ...process.env, NODE_PATH }, encoding: 'utf8', timeout: 300e3 });
+        const r = spawnSync(process.execPath, [file], { cwd: OUT, env: { ...process.env, NODE_PATH, TZ: 'Asia/Bangkok' }, encoding: 'utf8', timeout: 300e3 });
         if (process.env.VERBOSE) console.log((r.stdout || '').split('\n').filter(l => !l.startsWith('PASS')).join('\n'), (r.stderr || '').slice(0, 1500));
         const lines = (r.stdout || '').split('\n');
         pass = lines.filter(l => l.startsWith('PASS')).length;
