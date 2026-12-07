@@ -49,7 +49,7 @@ await p.click('#modal [data-close]');
 // --- purchase request with no machine: member → FD approve → (quote/MEMO) → PO → receive in 2 deliveries ---
 await nav('parts');await p.click('#prNew');await W(300);
 await p.fill('#prPn0','TS-GRIP');await p.dispatchEvent('#prPn0','change');await p.fill('#prQ0','4');
-await p.fill('#prNm1','Load cell 5 kN');await p.fill('#prQ1','1');await p.fill('#prWhy','เติม Stock');await p.click('#prGo');await W(900);
+await p.fill('#prNm1','Load cell 5 kN');await p.fill('#prQ1','1');await p.fill('#prWhy','เติม Stock');await p.check('#prUrg2');await p.click('#prGo');await W(900);
 const PR=(await one("select id from requests where job_type='purchase' order by created_at desc limit 1")).id;let j=await one('select * from requests where id=$1',[PR]);
 ok(j&&j.status==='pending_fd'&&j.machine_no===null&&j.items.length===2,'purchase request opened without a machine');
 r=await Q('insert','requests',{job_type:'purchase',symptom:'x',items:[]},[],member);ok(!!r.error,'purchase request needs at least one item');

@@ -67,7 +67,7 @@ create table if not exists public.requests (
   machine_no     text not null references public.machines(machine_no) on update cascade,
   reporter       text not null default public.my_email(),
   symptom        text not null,
-  urgency        text not null default 'High' check (urgency in ('Critical','High','Normal')),
+  urgency        text not null default 'Medium' check (urgency in ('High','Medium','Low')),   -- กำหนดเสร็จ 1 / 3 / 7 วัน
   status         text not null default 'pending_approval'
                  check (status in ('pending_approval','queued','in_progress','waiting_parts',
                                    'testing','waiting_confirm','closed','rejected')),

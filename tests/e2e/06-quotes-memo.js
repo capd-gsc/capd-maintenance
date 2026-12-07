@@ -17,7 +17,7 @@ const toast=async()=>(await p.textContent('.toast').catch(()=>'')).trim();
 const J=async id=>(await row('select * from requests where id=$1',[id]))[0];
 const fill=async(i,v,n,a,l,x)=>{await p.fill('#qV'+i,v);await p.fill('#qN'+i,n);await p.fill('#qA'+i,a);await p.fill('#qL'+i,l);if(x)await p.fill('#qX'+i,x)};
 
-await as('user05@scg.com');await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','Gearbox เสียงดัง');await p.click('#bSubmit');await W(600);
+await as('user05@scg.com');await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','Gearbox เสียงดัง');await p.check('#nUrg1');await p.click('#bSubmit');await W(600);
 const A=(await p.textContent('.h-row h1')).trim();
 await as('user02@scg.com');await open(A);await p.click('input[name=apType][value=special]');await p.selectOption('#apAssignee','user14@scg.com');await p.click('[data-act=fd_approve]');await W(600);
 await as('user14@scg.com');await open(A);
@@ -39,7 +39,7 @@ await p.click('[data-act=memo_approve]');await W(600);
 await as('user10@scg.com');await open(A);await p.click('[data-act=memo_approve]');await W(600);ok((await J(A)).status==='po_vendor','both approved → po_vendor');
 await p.click('[data-memo]');await W(300);const t=await p.textContent('.memo-doc');ok((t.match(/อนุมัติในระบบ/g)||[]).length===2,'memo shows 2 in-system approvals');await p.screenshot({path:'memo-final.png'});await p.click('.modal [data-close]');await W(200);
 // forged submit with wrong vendor on a 2nd job
-await as('user05@scg.com');await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','Heater เสีย');await p.click('#bSubmit');await W(600);const B=(await p.textContent('.h-row h1')).trim();
+await as('user05@scg.com');await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','Heater เสีย');await p.check('#nUrg1');await p.click('#bSubmit');await W(600);const B=(await p.textContent('.h-row h1')).trim();
 await db.query("begin");await db.query("select set_config('capd.system','1',true)");await db.query("update requests set status='quotation', job_type='special', assignee='user14@scg.com' where id=$1",[B]);await db.query("commit");
 const forged=await q({op:'update',t:'requests',payload:{status:'memo_approval',vendor:'Fake',quotation_amount:1,quotes:[{vendor:'Real Co',amount:9000,chosen:true}],memo_approvers:['user09@scg.com'],memo_step:0},f:[['id',B]],order:[],email:'',headers:{'x-capd-user':'user14@scg.com'}});
 const bb=await J(B);ok(!forged.error&&bb.vendor==='Real Co'&&+bb.quotation_amount===9000,'DB overrides forged vendor/amount with chosen quote');

@@ -77,7 +77,7 @@ create table if not exists public.requests (
   machine_no     text not null references public.machines(machine_no) on update cascade,
   reporter       text not null default public.my_email(),
   symptom        text not null,
-  urgency        text not null default 'High' check (urgency in ('Critical','High','Normal')),
+  urgency        text not null default 'Medium' check (urgency in ('High','Medium','Low')),   -- กำหนดเสร็จ 1 / 3 / 7 วัน
   status         text not null default 'pending_approval'
                  check (status in ('pending_approval','queued','in_progress','waiting_parts',
                                    'testing','waiting_confirm','closed','rejected')),
@@ -271,7 +271,21 @@ alter table public.requests
   add column if not exists down_since    timestamptz,                    -- เครื่องหยุดตั้งแต่ (ใช้คำนวณ Downtime)
   add column if not exists hold_reason   text,                           -- พักงาน: เหตุผล (ว่าง = ไม่ได้พัก)
   add column if not exists hold_note     text,
-  add column if not exists hold_since    timestamptz;                    -- ระบบใส่เวลาให้เอง
+  add column if not exists hold_since    timestamptz,                    -- ระบบใส่เวลาให้เอง
+  add column if not exists held_min      int not null default 0;         -- v3.9: นาทีที่พักงานสะสม (ไม่นับในกำหนดเสร็จ)
+-- v3.9: ความเร่งด่วนใหม่ High / Medium / Low = ต้องเสร็จใน 1 / 3 / 7 วัน
+--   ใบงานเดิม Critical → High · High → Medium · Normal → Low (ทำครั้งเดียว รันซ้ำได้)
+do $$ begin
+  if exists (select 1 from pg_constraint where conname = 'requests_urgency_check' and conrelid = 'public.requests'::regclass
+             and pg_get_constraintdef(oid) like '%Critical%') then
+    alter table public.requests drop constraint requests_urgency_check;
+    alter table public.requests disable trigger user;
+    update public.requests set urgency = case urgency when 'Critical' then 'High' when 'High' then 'Medium' else 'Low' end;
+    alter table public.requests enable trigger user;
+    alter table public.requests add constraint requests_urgency_check check (urgency in ('High','Medium','Low'));
+  end if;
+end $$;
+alter table public.requests alter column urgency set default 'Medium';
 alter table public.requests add column if not exists items jsonb;   -- v3.6: รายการในคำขอซื้อ
 
 create or replace function public.only_changed(o public.requests, n public.requests, cols text[]) returns boolean
@@ -308,8 +322,8 @@ begin
     if not (public.cur_member() or r = 'operator') then raise exception 'ไม่มีสิทธิ์ใช้งานระบบ'; end if;
     if r = 'manager' and not adm then raise exception 'Manager ไม่ได้เปิดใบงาน'; end if;
     -- ผู้ใช้เครื่องแจ้งซ่อมได้ ใบงานไปรอ Foreman อนุมัติเสมอ
-    if r = 'operator' and (new.status = 'closed' or new.job_type = 'purchase') then raise exception 'ผู้ใช้เครื่องแจ้งซ่อมได้ ใบงานจะส่งให้ Foreman อนุมัติ'; end if;
-    new.reporter := me;
+    if r = 'operator' and (new.status = 'closed' or new.job_type = 'purchase') then raise exception 'ผู้ใช้เครื่องแจ้งซ่อมได้ ใบงานจะส่งให้ Foreman Day อนุมัติ'; end if;
+    new.reporter := me; new.held_min := 0;
     if new.status = 'closed' then
       if new.job_type is distinct from 'self_fix' then raise exception 'ปิดงานทันทีได้เฉพาะงานแก้ไขเอง'; end if;
       new.closed_by := me; new.end_at := coalesce(new.end_at, now());
@@ -330,12 +344,15 @@ begin
   end if;
   new.updated_at := now();
   -- พักงาน / กลับมาทำต่อ: เวลาเริ่มพักใส่โดยระบบ · เปลี่ยนขั้นแล้วการพักหายเอง
+  -- เวลาที่พักงานสะสม (นาที) ไม่นับในกำหนดเสร็จ · คำนวณโดยระบบเท่านั้น
+  new.held_min := coalesce(old.held_min, 0) + case when old.hold_since is not null and (new.hold_reason is null or new.status <> old.status)
+                  then ceil(extract(epoch from now() - old.hold_since) / 60)::int else 0 end;
   if new.hold_reason is distinct from old.hold_reason then new.hold_since := case when new.hold_reason is null then null else now() end; end if;
   if new.status <> old.status then new.hold_reason := null; new.hold_note := null; new.hold_since := null; end if;
   if sys or adm and new.status = old.status and new.memo_step = old.memo_step then return new; end if;
   if not public.cur_member() then raise exception 'ไม่มีสิทธิ์ใช้งานระบบ'; end if;
   step_app := old.memo_approvers[old.memo_step + 1];
-  if new.status = old.status and public.only_changed(old, new, array['hold_reason','hold_note','hold_since']) then
+  if new.status = old.status and public.only_changed(old, new, array['hold_reason','hold_note','hold_since','held_min']) then
     if old.status in ('wait_admin','ext_repair','quotation','memo_rejected','po_vendor')
        and (me = any(public.next_actors(old)) or public.can_fd(old.machine_no)) then return new; end if;
     raise exception 'ไม่มีสิทธิ์พักงานใบงานนี้';
@@ -377,9 +394,9 @@ begin
   end if;
   ok := case
     when old.status = 'pending_fd'    and new.status in ('wait_admin','quotation','returned') then public.can_fd(old.machine_no)
-    -- ซ่อมด่วนนอกเวลา Admin: Foreman Shift / Foreman Day อนุมัติ Critical ส่ง RMT/FM ได้เลย · Admin ใส่เลข SAP/K2 ภายหลัง
+    -- ซ่อมด่วนนอกเวลา Admin: Foreman Shift / Foreman Day อนุมัติงาน High ส่ง RMT/FM ได้เลย · Admin ใส่เลข SAP/K2 ภายหลัง
     when old.status = 'pending_fd'    and new.status = 'ext_repair'
-         then (r = 'foreman_shift' or public.can_fd(old.machine_no)) and old.urgency = 'Critical' and public.night_now()
+         then (r = 'foreman_shift' or public.can_fd(old.machine_no)) and old.urgency = 'High' and public.night_now()
               and new.job_type = 'normal' and new.repair_unit in ('RMT','FM') and coalesce(new.external_ref, '') = ''
     when old.status = 'returned'      and new.status in ('pending_fd','closed')       then me = old.reporter or adm or r in ('foreman_shift','foreman_day')
     when old.status = 'wait_admin'    and new.status = 'ext_repair'                   then sap
@@ -469,7 +486,7 @@ begin
   perform set_config('capd.system', '1', true);
   insert into public.requests(machine_no, reporter, symptom, urgency, status, job_type, pmcal_kind, due_date, assignee, technician)
   values (p_machine, 'system', p_kind || ' ตามแผน ครบกำหนด ' || to_char(due, 'DD/MM/YYYY'),
-          case when due - (now() at time zone 'Asia/Bangkok')::date <= 30 then 'High' else 'Normal' end, 'quotation', 'pmcal', p_kind, due, m.responsibility, m.responsibility)
+          case when due - (now() at time zone 'Asia/Bangkok')::date <= 30 then 'Medium' else 'Low' end, 'quotation', 'pmcal', p_kind, due, m.responsibility, m.responsibility)
   returning id into jid;
   perform set_config('capd.system', '', true);
   insert into public.request_logs(request_id, action, actor) values (jid, 'เปิดใบงาน ' || p_kind || ' (กดเปิดเอง)', public.my_email());
@@ -494,7 +511,7 @@ begin
     if not exists (select 1 from public.requests q where q.machine_no = r.machine_no and q.job_type = 'pmcal' and q.pmcal_kind = r.kind and q.due_date = r.due) then
       insert into public.requests(machine_no, reporter, symptom, urgency, status, job_type, pmcal_kind, due_date, assignee, technician)
       values (r.machine_no, 'system', r.kind || ' ตามแผน ครบกำหนด ' || to_char(r.due, 'DD/MM/YYYY'),
-              case when r.due - today <= 30 then 'High' else 'Normal' end, 'quotation', 'pmcal', r.kind, r.due, r.responsibility, r.responsibility)
+              case when r.due - today <= 30 then 'Medium' else 'Low' end, 'quotation', 'pmcal', r.kind, r.due, r.responsibility, r.responsibility)
       on conflict do nothing;
       n := n + 1;
     end if;

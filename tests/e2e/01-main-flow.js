@@ -16,7 +16,7 @@ const ok=(c,l)=>console.log((c?'PASS ':'FAIL ')+l);
 const as=async e=>{if(await p.locator('#logout').count()){await p.click('#logout');await W(200)}await p.evaluate(e=>window.__login(e),e);await W(500)};
 const st=async()=>(await p.textContent('.h-row .pill')).trim();
 const open=async id=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="list"]').click());await W(150);await p.click('[data-filter="all"]');await W(150);await p.click(`tr[data-open="${id}"]`);await W(400)};
-const create=async(mno,sym)=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine',mno);await p.fill('#nSym',sym);await p.click('#bSubmit');await W(500);return (await p.textContent('.h-row h1')).trim()};
+const create=async(mno,sym)=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine',mno);await p.fill('#nSym',sym);await p.check('#nUrg1');await p.click('#bSubmit');await W(500);return (await p.textContent('.h-row h1')).trim()};
 const J=async id=>(await row('select * from requests where id=$1',[id]))[0];
 
 // login page
@@ -70,7 +70,7 @@ await p.fill('#psEmail','newtech@scg.com');await p.fill('#psName','New Tech');aw
 ok((await row("select fd_type from app_users where email='newtech@scg.com'"))[0]?.fd_type==='เครื่องทดสอบ','admin added FD user with type');
 // cannot remove own admin
 const i=(await p.evaluate(()=>[...document.querySelectorAll('#main tbody tr td:first-child')].map(t=>t.textContent))).indexOf('user01@scg.com');
-await p.uncheck('#pa'+i);await p.click(`[data-psave="${i}"]`);await W(300);ok((await p.textContent('.toast')).includes('Admin'),'cannot remove own admin flag');
+await p.uncheck('#pa'+i);await p.click(`[data-psave="${i}"]`);await W(300);ok((await p.textContent('.toast')).includes('ผู้ดูแลระบบ'),'cannot remove own admin flag');
 // import template
 await p.evaluate(()=>document.querySelector('.tnav [data-nav="machine"]').click());await W(200);await p.setInputFiles('#mImport','template.xlsx');await W(2500);
 console.log('   toast:',await p.textContent('.toast').catch(()=>''));

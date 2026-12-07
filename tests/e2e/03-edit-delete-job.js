@@ -16,11 +16,11 @@ const J=async id=>(await row('select * from requests where id=$1',[id]))[0];
 const H={'x-capd-user':'user05@scg.com'};
 
 await as('user05@scg.com');
-await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','มอเตอร์ไม่หมุน');await p.click('#bSubmit');await W(600);
+await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(150);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','มอเตอร์ไม่หมุน');await p.check('#nUrg1');await p.click('#bSubmit');await W(600);
 const A=(await p.textContent('.h-row h1')).trim();
 ok(await p.locator('#qEdit').count()===1,'reporter sees แก้ไข while pending');ok(await p.locator('#qDel').count()===0,'reporter has no ลบ button');
-await p.click('#qEdit');await W(200);await p.fill('#ed-symptom','มอเตอร์ไม่หมุน มีกลิ่นไหม้');await p.selectOption('#ed-machine_no','T-01');await p.selectOption('#ed-urgency','Critical');await p.screenshot({path:'edit.png'});await p.click('#edSave');await W(600);
-let a=await J(A);ok(a.symptom==='มอเตอร์ไม่หมุน มีกลิ่นไหม้'&&a.machine_no==='T-01'&&a.urgency==='Critical','reporter edit saved (symptom, machine, urgency)');
+await p.click('#qEdit');await W(200);await p.fill('#ed-symptom','มอเตอร์ไม่หมุน มีกลิ่นไหม้');await p.selectOption('#ed-machine_no','T-01');await p.selectOption('#ed-urgency','High');await p.screenshot({path:'edit.png'});await p.click('#edSave');await W(600);
+let a=await J(A);ok(a.symptom==='มอเตอร์ไม่หมุน มีกลิ่นไหม้'&&a.machine_no==='T-01'&&a.urgency==='High','reporter edit saved (symptom, machine, urgency)');
 ok((await row('select action from request_logs where request_id=$1 order by at desc limit 1',[A]))[0].action.startsWith('แก้ไขข้อมูล: '),'edit logged: '+(await row('select action from request_logs where request_id=$1 order by at desc limit 1',[A]))[0].action);
 const forged=await q({op:'update',t:'requests',payload:{cost_thb:999},f:[['id',A]],order:[],email:'',headers:H});ok(forged.error,'DB blocks reporter changing other fields');
 const other=await q({op:'update',t:'requests',payload:{symptom:'x'},f:[['id',A]],order:[],email:'',headers:{'x-capd-user':'user14@scg.com'}});ok(other.error,'DB blocks non-reporter edit');

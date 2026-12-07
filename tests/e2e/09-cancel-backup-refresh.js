@@ -14,7 +14,7 @@ await p.goto(require('../lib/env.js').url);await W(400);
 const as=async e=>{if(await p.locator('#logout').count()){await p.click('#logout');await W(800)}await p.fill('#trEmail',e);await p.click('#fTrial button');await W(1000)};
 const open=async id=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="list"]').click());await W(200);await p.click('[data-filter="all"]');await W(200);await p.click(`tr[data-open="${id}"]`);await W(600)};
 const J=async id=>(await row('select * from requests where id=$1',[id]))[0];
-const create=async(m,sym)=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(200);await p.selectOption('#nMachine',m);await p.fill('#nSym',sym);await p.click('#bSubmit');await W(800);return (await p.textContent('.h-row h1')).trim()};
+const create=async(m,sym)=>{await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(200);await p.selectOption('#nMachine',m);await p.fill('#nSym',sym);await p.check('#nUrg1');await p.click('#bSubmit');await W(800);return (await p.textContent('.h-row h1')).trim()};
 const H=e=>({'x-capd-user':e});
 
 // cancel by reporter before approval

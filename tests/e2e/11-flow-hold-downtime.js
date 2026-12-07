@@ -22,7 +22,7 @@ await p.fill('#nMachineQ','UTM');await W(200);ok(await p.inputValue('#nMachine')
 ok(await p.locator('#nMachine option:not([hidden])').count()===2,'search hides machines that do not match');
 await p.check('#nDown');await W(100);ok(await p.isVisible('#nDownAt'),'machine-stop time appears when ticked');
 const twoH=Date.now()-2*3600e3;await p.fill('#nDownAt',local(twoH));
-await p.fill('#nSym','ค่าแรงดึงเพี้ยน เครื่องหยุด');await p.click('#bSubmit');await W(800);
+await p.fill('#nSym','ค่าแรงดึงเพี้ยน เครื่องหยุด');await p.check('#nUrg1');await p.click('#bSubmit');await W(800);
 const A=(await p.textContent('.h-row h1')).trim();let a=await J(A);
 ok(a.machine_down===true&&a.down_since&&Math.abs(new Date(a.down_since)-twoH)<120e3,'machine_down + down_since saved');
 ok((await p.textContent('#main')).includes('หยุดใช้งาน'),'detail shows the machine is stopped');

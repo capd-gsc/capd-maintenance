@@ -27,7 +27,7 @@ ok(await p.evaluate(()=>document.documentElement.dataset.theme==='dark'&&getComp
 await p.click('.bnav [data-nav="home"]');await W(300);await p.screenshot({path:'b-phone-dark.png'});
 await p.click('#themeBtn');await W(200);
 // detail on phone
-await p.click('.subnav [data-nav="new"]');await W(200);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','ทดสอบหน้าตา');await p.click('#bSubmit');await W(700);
+await p.click('.subnav [data-nav="new"]');await W(200);await p.selectOption('#nMachine','M-01');await p.fill('#nSym','ทดสอบหน้าตา');await p.check('#nUrg1');await p.click('#bSubmit');await W(700);
 ok(await p.isVisible('.steps li.now'),'detail: circle step bar');ok(!(await p.isVisible('.bnav')),'detail on phone: bottom menu hidden');await p.screenshot({path:'b-phone-detail.png',fullPage:true});
 ok(!(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth)),'phone: no horizontal scroll (detail)');
 await p.setViewportSize({width:1280,height:860});await W(300);ok(await p.isVisible('.tnav')&&!(await p.isVisible('.bnav')),'desktop: sidebar shown, bottom nav hidden');

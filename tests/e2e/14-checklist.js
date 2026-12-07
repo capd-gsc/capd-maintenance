@@ -62,9 +62,9 @@ ok((await one("select count(*)::int n from request_logs where request_id=$1 and 
 r=await R('open_pmcal_job',{p_machine:pmM.machine_no,p_kind:'PM'},admin);ok(r.data===pj.id,'opening again returns the same job');
 r=await R('set_pmcal_auto',{p_on:true},admin);ok((await R('pmcal_auto_on',{},member)).data===true,'admin switches auto-open back on');
 
-// --- operator reports a breakdown; Foreman Shift approves Critical out of hours ---
-r=await Q('insert','requests',{machine_no:machine,symptom:'ใบมีดบิ่น',urgency:'Critical',status:'closed',job_type:'self_fix'},[],OP);ok(!!r.error,'operator cannot close a job on the spot');
-r=await Q('insert','requests',{machine_no:machine,symptom:'ใบมีดบิ่น',urgency:'Critical'},[],OP,{ret:true,single:true});
+// --- operator reports a breakdown; Foreman Shift approves High out of hours ---
+r=await Q('insert','requests',{machine_no:machine,symptom:'ใบมีดบิ่น',urgency:'High',status:'closed',job_type:'self_fix'},[],OP);ok(!!r.error,'operator cannot close a job on the spot');
+r=await Q('insert','requests',{machine_no:machine,symptom:'ใบมีดบิ่น',urgency:'High'},[],OP,{ret:true,single:true});
 const OJ=r.data&&r.data.id;let oj=OJ&&await one('select * from requests where id=$1',[OJ]);
 ok(!r.error&&oj&&oj.status==='pending_fd'&&oj.reporter===OP,'operator reports a breakdown → waits for Foreman');
 r=await Q('select','requests',null,[],OP);ok(!r.error&&r.data.length>0&&r.data.every(x=>x.reporter===OP),'operator sees only own reports');
@@ -73,10 +73,10 @@ const setNight=v=>db.query(`create or replace function public.night_now() return
 await setNight('false');
 r=await Q('update','requests',{status:'ext_repair',job_type:'normal',repair_unit:'RMT'},[['id',OJ]],FS);ok((await one('select status from requests where id=$1',[OJ])).status==='pending_fd','Foreman Shift cannot fast-track during office hours');
 await setNight('true');
-const NJ=(await Q('insert','requests',{machine_no:machine,symptom:'ไม่ด่วน',urgency:'High'},[],member,{ret:true,single:true})).data.id;
+const NJ=(await Q('insert','requests',{machine_no:machine,symptom:'ไม่ด่วน',urgency:'Medium'},[],member,{ret:true,single:true})).data.id;
 r=await Q('update','requests',{status:'ext_repair',job_type:'normal',repair_unit:'RMT'},[['id',NJ]],FS);ok((await one('select status from requests where id=$1',[NJ])).status==='pending_fd','Foreman Shift cannot fast-track a non-Critical job');
 r=await Q('update','requests',{status:'ext_repair',job_type:'normal',repair_unit:'RMT'},[['id',OJ]],FS);oj=await one('select * from requests where id=$1',[OJ]);
-ok(oj.status==='ext_repair'&&oj.approved_by===FS&&!oj.external_ref,'night: Foreman Shift approves Critical straight to repair');
+ok(oj.status==='ext_repair'&&oj.approved_by===FS&&!oj.external_ref,'night: Foreman Shift approves High straight to repair');
 ok((await one('select public.next_actors(q) a from requests q where id=$1',[OJ])).a.includes(admin),'admin is asked to add the SAP/K2 number later');
 r=await Q('update','requests',{external_ref:'SAP-777'},[['id',OJ]],admin);ok((await one('select external_ref from requests where id=$1',[OJ])).external_ref==='SAP-777','admin adds the SAP number afterwards');
 await db.query(`create or replace function public.night_now() returns boolean language sql stable set search_path = public as $$ select extract(hour from (now() at time zone 'Asia/Bangkok')) >= 17 or extract(hour from (now() at time zone 'Asia/Bangkok')) < 8 or extract(isodow from (now() at time zone 'Asia/Bangkok')) in (6, 7) $$`);
