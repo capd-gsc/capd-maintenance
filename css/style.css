@@ -995,3 +995,20 @@ details.more .mi.bad-t{color:var(--bad)}
 .dash-up .sub:nth-of-type(1){flex:1 1 120px}
 @media (max-width:640px){.dash-kpi{grid-template-columns:repeat(2,minmax(0,1fr))}.stg{grid-template-columns:120px 1fr 26px;font-size:13px}}
 @media print{.topb,.crumbs,.subnav,.bnav,.dash-f{display:none!important}.dash-sec{break-inside:avoid}body{background:#fff}}
+
+/* ---------- ตรวจก่อนใช้งานผ่าน QR (ไม่ต้อง Login) ---------- */
+.qc{max-width:560px;margin:0 auto;padding:14px max(16px,env(safe-area-inset-left,0px)) 40px;display:flex;flex-direction:column;gap:12px;min-height:100vh;background:var(--bg)}
+.qc-top{display:flex;align-items:center;gap:8px;color:var(--ink);font-family:var(--fh,inherit);font-size:16px;padding:4px 0}
+.qc-top small{margin-left:auto;font-size:13px;color:var(--muted)}
+.qc-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.qc-card .ck-list{margin:4px 0}
+.qc-m{display:flex;flex-direction:column;gap:2px}
+.qc-m b{font-size:20px}
+.qc-done.ok{border-color:var(--ok)}
+.qc-done.ng{border-color:var(--bad)}
+.qc-res{display:flex;flex-direction:column;gap:2px;font-size:15px}
+.qc-res b{font-size:20px}
+.qc-warn{background:var(--bad-bg);color:var(--bad);padding:10px 12px;border-radius:var(--rs);margin:0;font-weight:600}
+.qc-go{position:sticky;bottom:0;background:var(--bg);padding:10px 0;display:flex;align-items:center;gap:12px}
+.qc-go .btn{flex:1;min-height:48px;font-size:16px}
+.qc-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}

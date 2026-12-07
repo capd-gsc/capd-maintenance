@@ -94,6 +94,8 @@ let PENDING_M = new URLSearchParams(location.search).get('m');
 try { if (PENDING_M) sessionStorage.setItem(SCAN_KEY, PENDING_M); else PENDING_M = sessionStorage.getItem(SCAN_KEY); } catch (e) {}
 // ลิงก์จากอีเมล / Teams: ?job=MR-…  (จำไว้ระหว่างไป Login)
 let PENDING_J = new URLSearchParams(location.search).get('job');
+// QR ตรวจก่อนใช้งาน: ?m=เครื่อง&c=รหัสลับ · ไม่ได้ Login → หน้าตรวจสำหรับผู้ช่วยที่ไม่มีบัญชี
+const QC_KEY = new URLSearchParams(location.search).get('c');
 try { if (PENDING_J) sessionStorage.setItem(JOB_KEY, PENDING_J); else PENDING_J = sessionStorage.getItem(JOB_KEY); } catch (e) {}
 const S = { listView: (() => { try { return localStorage.getItem('capd-list-view') || 'list'; } catch (e) { return 'list'; } })(), calView: (() => { try { return localStorage.getItem('capd-cal-view') || 'list'; } catch (e) { return 'list'; } })(), me: null, view: 'home', sel: null, scanNo: null, prefill: null, filter: 'open', q: '', mq: '', docQ: '', docKind: 'all', photos: [], logs: [], att: [] };
 const D = { machines: [], requests: [], profiles: [], docs: [], parts: [], vendors: [], hasParts: false };
@@ -533,7 +535,7 @@ const VIEWS = {
     const crit = open.filter(q => sla(q)?.state === 'late').length, soon = rem.filter(q => daysLeft(q.due_date) <= 30).length;
     const pl = planList(), onTime = pl.filter(x => x.days >= 0).length;
     const apprN = D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
-    const ckTodo = D.hasChecklist ? ckMachines().filter(m => !ckToday(m.machine_no)).length : 0;
+    const ckTodo = D.hasChecklist ? ckMachines().filter(m => !ckToday(m.machine_no)).length : 0, ckNg = D.hasChecklist && canReport() ? ckNgOpen().length : 0;
     const sc = (ic, label, sub, attr, n, tone = '') => `<button class="sc ${tone}" ${attr}><span class="sc-i">${ic}</span><span class="sc-t"><b>${label}</b><small>${sub}</small></span>${n ? `<i class="sc-n" data-count="${n}">${n}</i>` : ''}</button>`;
     const shortcuts = [
       sc(IC.qr, 'สแกน QR', 'แจ้งซ่อม · ตรวจ · ดูเครื่อง', 'data-scanqr', 0, 'sc-main'),
@@ -541,6 +543,7 @@ const VIEWS = {
       role() === 'manager' && !isAdmin() ? '' : sc(IC.approve, 'งานรอฉัน', t.length ? 'กดเพื่อดูรายการ' : 'ไม่มีงานค้าง', 'data-hometab="mine"', t.length),
       apprN ? sc(IC.approve, 'รออนุมัติ', role() === 'manager' ? 'MEMO รอคุณ' : 'ใบงานรอ FD', 'data-hometab="appr"', apprN, 'sc-warn') : '',
       crit ? sc(IC.warn, 'เกินกำหนด', 'งานซ่อมที่เลยกำหนดเสร็จ', 'data-nav="dash"', crit, 'sc-bad') : '',
+      ckNg ? sc(IC.warn, 'NG รอแจ้งซ่อม', 'ผลตรวจก่อนใช้งานวันนี้', 'data-nav="checks"', ckNg, 'sc-bad') : '',
       ckTodo ? sc(IC.approve, 'ตรวจเครื่อง', 'ยังไม่ตรวจวันนี้', 'data-nav="checks"', ckTodo) : '',
       sc(IC.cal, 'PM / CAL', soon ? 'ครบใน 30 วัน' : 'ดูแผน', 'data-nav="cal"', soon),
       canCreate() && D.hasParts ? sc(IC.parts, 'อะไหล่', 'เบิก · ขอซื้อ', 'data-nav="parts"', 0) : ''
@@ -899,6 +902,7 @@ const VIEWS = {
       ${canCreate() ? `<button class="btn hide-phone" data-newfor="${esc(m.machine_no)}" data-primary="1">+ แจ้งซ่อมเครื่องนี้</button>` : ''}${moreMenu([
         isAdmin() ? `<button class="mi" data-medit="${esc(m.machine_no)}">แก้ไขข้อมูลเครื่อง</button>` : '',
         isAdmin() ? `<button class="mi" data-qr="${esc(m.machine_no)}">พิมพ์ QR</button>` : '',
+        isAdmin() && D.hasChecklist ? `<button class="mi" data-qrreset="${esc(m.machine_no)}">ออก QR ใหม่ (QR เดิมใช้ไม่ได้)</button>` : '',
         m.pm_interval_month || m.cal_interval_month ? `<button class="mi" data-tag="${esc(m.machine_no)}">พิมพ์ Tag PM / CAL</button>` : '',
         D.hasMPhotos ? `<label class="mi" for="mpAdd">เพิ่มรูปเครื่อง</label>` : '',
         D.hasParts ? `<button class="mi" data-vlink="${esc(m.machine_no)}">+ Vendor</button>` : '',
@@ -2009,13 +2013,16 @@ async function afterLogin() {
 function openScan(no) { S.scanNo = no; S.view = 'scan'; render(); window.scrollTo(0, 0); }
 const scanUrl = no => location.origin + location.pathname + '?m=' + encodeURIComponent(no);
 function qrSvg(text) { const qr = qrcode(0, 'M'); qr.addData(text); qr.make(); return qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true }); }
-function printQR(list) {
+async function printQR(list) {
   if (typeof qrcode !== 'function') return toast('โหลดตัวสร้าง QR ไม่สำเร็จ ลองรีเฟรชหน้า');
   if (!list.length) return toast('ยังไม่มีเครื่องจักร');
+  // รหัสตรวจก่อนใช้งาน: ผู้ช่วยที่ไม่มีบัญชีสแกนแล้วตรวจได้เลย (ถ้ายังไม่ได้รัน install.sql รุ่นใหม่ จะพิมพ์ QR แบบเดิม)
+  const keys = {}; try { const { data, error } = await sb.from('machine_check_keys').select('machine_no, key'); if (!error) (data || []).forEach(k => keys[k.machine_no] = k.key); } catch (e) {}
+  const qUrl = m => scanUrl(m.machine_no) + (keys[m.machine_no] ? '&c=' + keys[m.machine_no] : '');
   modal(`<div class="noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><h2 style="margin:0;flex:1">สติกเกอร์ QR (${list.length})</h2><button class="btn" id="qrPrint">พิมพ์</button><button class="btn ghost" data-close>ปิด</button></div>
-    <p class="sub noprint" style="margin-top:0">พิมพ์ลงสติกเกอร์ แล้วติดที่เครื่องจักร สแกนด้วยกล้องมือถือเพื่อแจ้งซ่อมหรือดูใบงานค้าง</p>
-    <div class="qr-sheet">${list.map(m => `<div class="qr-label"><div class="qr-img">${qrSvg(scanUrl(m.machine_no))}</div>
-      <div class="qr-txt"><b>${esc(m.machine_no)}</b><span>${esc(m.machine_name)}</span><small>${esc(m.location || '')}</small><em>สแกนเพื่อแจ้งซ่อม</em><small>${esc(C.APP_NAME)}</small></div></div>`).join('')}</div>`);
+    <p class="sub noprint" style="margin-top:0">พิมพ์ลงสติกเกอร์ แล้วติดที่เครื่องจักร สแกนด้วยกล้องมือถือเพื่อแจ้งซ่อมหรือดูใบงานค้าง${Object.keys(keys).length ? ' · ผู้ช่วยที่ไม่มีบัญชีสแกนแล้วตรวจก่อนใช้งานได้เลย (ใส่ชื่อตัวเอง) · ถ้าเคยพิมพ์ QR แบบเดิมไว้ ต้องพิมพ์ใหม่' : ''}</p>
+    <div class="qr-sheet">${list.map(m => `<div class="qr-label"><div class="qr-img">${qrSvg(qUrl(m))}</div>
+      <div class="qr-txt"><b>${esc(m.machine_no)}</b><span>${esc(m.machine_name)}</span><small>${esc(m.location || '')}</small><em>${keys[m.machine_no] && ckOf(m) ? 'สแกนเพื่อตรวจก่อนใช้งาน · แจ้งซ่อม' : 'สแกนเพื่อแจ้งซ่อม'}</em><small>${esc(C.APP_NAME)}</small></div></div>`).join('')}</div>`);
   document.body.classList.add('printing-qr');
   const bg = $('#modal'); const obs = new MutationObserver(() => { if (!document.body.contains(bg)) { document.body.classList.remove('printing-qr'); obs.disconnect(); } });
   obs.observe(document.body, { childList: true });
@@ -2030,21 +2037,84 @@ const ckMachines = () => D.machines.filter(m => m.status !== 'Inactive' && ckOf(
 const ckToday = no => (D.ckRuns || []).find(r => r.machine_no === no && r.run_date === todayIso());
 const ckNgToday = () => ckMachines().filter(m => ckToday(m.machine_no)?.ng_count).length;
 const hhmm = v => { const d = new Date(v); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const ckStat = m => { const r = ckToday(m.machine_no); return r ? (r.ng_count ? `<span class="pill s-rej">NG ${r.ng_count} ข้อ</span>` : '<span class="pill s-confirm">ตรวจแล้ว ปกติ</span>') : '<span class="pill s-wait">ยังไม่ตรวจ</span>'; };
+const ckStat = m => { const r = ckToday(m.machine_no); return r ? (r.ng_count ? `<span class="pill s-rej">NG ${r.ng_count} ข้อ</span>${ckNgOpen().includes(r) ? ' <span class="pill s-wait">ยังไม่แจ้งซ่อม</span>' : ''}` : '<span class="pill s-confirm">ตรวจแล้ว ปกติ</span>') : '<span class="pill s-wait">ยังไม่ตรวจ</span>'; };
+const ckWho = r => r.checker_name ? r.checker_name + ' (ผู้ช่วย · QR)' : nm(r.actor);
+// ผลตรวจวันนี้ที่พบ NG แต่ยังไม่มีใบแจ้งซ่อมของเครื่องนั้นหลังเวลาตรวจ
+const ckNgOpen = () => (D.ckRuns || []).filter(r => r.run_date === todayIso() && r.ng_count && !D.requests.some(q => q.machine_no === r.machine_no && q.job_type !== 'pmcal' && new Date(q.created_at) >= new Date(r.created_at)));
 const ckQ = m => esc((m.machine_no + ' ' + (m.machine_name || '') + ' ' + (m.location || '')).toLowerCase());
 function ckCard(m) {
   if (!D.hasChecklist || !ckOf(m) || m.status === 'Inactive') return '';
   const r = ckToday(m.machine_no), t = ckOf(m);
   return `<section class="ck-card ${r ? (r.ng_count ? 'ng' : 'ok') : ''}">
     <div class="ck-c1"><b>ตรวจก่อนใช้งานวันนี้</b><span class="sub">แบบฟอร์ม ${esc(t.name)} · ${t.items.length} ข้อ</span></div>
-    ${r ? `<div class="ck-c1">${r.ng_count ? `<b class="bad-t">พบ NG ${r.ng_count} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>'}<span class="sub">โดย ${esc(nm(r.actor))} · ${hhmm(r.created_at)} น.</span></div><button class="btn ghost" data-ckview="${r.id}">ดูผลตรวจ</button>`
+    ${r ? `<div class="ck-c1">${r.ng_count ? `<b class="bad-t">พบ NG ${r.ng_count} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>'}<span class="sub">โดย ${esc(ckWho(r))} · ${hhmm(r.created_at)} น.</span></div><button class="btn ghost" data-ckview="${r.id}">ดูผลตรวจ</button>`
       : `<button class="btn" data-ck="${esc(m.machine_no)}">${IC.approve}<span>ตรวจก่อนใช้งาน</span></button>`}
   </section>`;
 }
 function ckHistory(no) {
   const rs = (D.ckRuns || []).filter(r => r.machine_no === no);
   if (!rs.length) return '<div class="empty">ยังไม่มีผลตรวจใน 60 วันที่ผ่านมา</div>';
-  return `<div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>ผล</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${rs.map(r => `<tr><td class="num">${dmy(r.run_date)} · ${hhmm(r.created_at)}</td><td>${r.ng_count ? `<span class="pill s-rej">NG ${r.ng_count} ข้อ</span>` : '<span class="pill s-confirm">ปกติ</span>'}</td><td>${esc(nm(r.actor))}</td><td><button class="btn ghost sm" data-ckview="${r.id}">ดู</button></td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>ผล</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${rs.map(r => `<tr><td class="num">${dmy(r.run_date)} · ${hhmm(r.created_at)}</td><td>${r.ng_count ? `<span class="pill s-rej">NG ${r.ng_count} ข้อ</span>` : '<span class="pill s-confirm">ปกติ</span>'}</td><td>${esc(ckWho(r))}</td><td><button class="btn ghost sm" data-ckview="${r.id}">ดู</button></td></tr>`).join('')}</tbody></table></div>`;
+}
+function ckItems(items) {
+  return `<ol class="ck-list">${items.map((it, i) => `<li class="ck-it" data-i="${i}"><div class="ck-q">${esc(it.t)}${it.k === 'num' && (it.min != null || it.max != null) ? `<span class="sub"> · เกณฑ์ ${it.min ?? '…'} – ${it.max ?? '…'} ${esc(it.u || '')}</span>` : ''}</div>
+      <div class="ck-a">${it.k === 'num' ? `<label class="sr" for="ckv${i}">ค่าที่วัดได้</label><input id="ckv${i}" class="inp ck-v" type="number" step="any" inputmode="decimal" placeholder="ค่า"><span class="ck-u">${esc(it.u || '')}</span><span class="ck-auto" id="cka${i}"></span>`
+        : `<div class="ck-seg" role="radiogroup" aria-label="ผลข้อ ${i + 1}"><label class="okb"><input type="radio" name="ck${i}" value="1"><span>OK</span></label><label class="ngb"><input type="radio" name="ck${i}" value="0"><span>NG</span></label></div>`}</div>
+      <label class="sr" for="ckn${i}">อาการที่พบ</label><input class="inp ck-note" id="ckn${i}" placeholder="อาการที่พบ (ข้อนี้ NG)" hidden></li>`).join('')}</ol>`;
+}
+// อ่านคำตอบ + อัปเดตสี / ปุ่มบันทึก (#ckGo, #ckLeft, #ckAllOk) · คืนฟังก์ชันอ่านผล
+function ckWire(items, extraOk = () => true) {
+  const st = () => items.map((it, i) => {
+    if (it.k === 'num') { const v0 = $('#ckv' + i).value.trim(); if (v0 === '') return null; const v = Number(v0); return { v, ok: (it.min == null || v >= it.min) && (it.max == null || v <= it.max) }; }
+    const c = document.querySelector(`input[name="ck${i}"]:checked`); return c ? { ok: c.value === '1' } : null;
+  });
+  const upd = () => {
+    const r = st();
+    r.forEach((x, i) => { const ng = !!x && !x.ok, li = document.querySelector(`.ck-it[data-i="${i}"]`); $('#ckn' + i).hidden = !ng; li.classList.toggle('is-ng', ng); li.classList.toggle('is-ok', !!x && x.ok); if (items[i].k === 'num') $('#cka' + i).textContent = x ? (x.ok ? 'OK' : 'NG นอกเกณฑ์') : ''; });
+    const left = r.filter(x => !x).length; $('#ckGo').disabled = left > 0 || !extraOk();
+    $('#ckLeft').textContent = left ? `เหลือ ${left} ข้อ` : !extraOk() ? 'กรอกชื่อผู้ตรวจ' : (r.some(x => !x.ok) ? `NG ${r.filter(x => !x.ok).length} ข้อ` : 'ปกติทุกข้อ');
+  };
+  [...$$('.ck-list input'), ...$$('[data-ckupd]')].forEach(el => el.addEventListener(el.type === 'radio' ? 'change' : 'input', upd));
+  $('#ckAllOk') && ($('#ckAllOk').onclick = () => { items.forEach((it, i) => { if (it.k !== 'num' && !document.querySelector(`input[name="ck${i}"]:checked`)) document.querySelector(`input[name="ck${i}"][value="1"]`).checked = true; }); upd(); });
+  upd();
+  return st;
+}
+/* ---------- ตรวจก่อนใช้งานผ่าน QR โดยไม่ต้อง Login (ผู้ช่วยที่ไม่มีบัญชี) ---------- */
+const QC_NAME = 'capd-qc-name';
+async function qcPage() {
+  $('#actbar')?.remove(); document.body.classList.remove('has-actbar', 'view-detail');
+  const shell = body => { $('#app').innerHTML = `<div class="qc"><div class="qc-top">${LOGO}<span>CAPD <b>Maintenance</b></span><small>ตรวจก่อนใช้งาน</small></div>${body}
+    <div class="qc-foot"><span class="sub">พนักงานที่มีบัญชีในระบบ</span><button class="btn ghost sm" id="qcLogin">เข้าสู่ระบบ</button></div></div>`;
+    $('#qcLogin').onclick = () => { try { history.replaceState(null, '', location.pathname + (PENDING_M ? '?m=' + encodeURIComponent(PENDING_M) : '')); } catch (e) {} renderLogin(); }; };
+  shell('<div class="qc-card"><div class="loading">กำลังโหลด…</div></div>');
+  let f;
+  try { const { data, error } = await sb.rpc('qr_check_form', { p_key: QC_KEY }); if (error) throw error; f = data; }
+  catch (e) { return shell(`<div class="qc-card"><div class="err">เชื่อมต่อระบบไม่ได้ ลองใหม่อีกครั้ง</div><button class="btn" onclick="location.reload()">ลองใหม่</button></div>`); }
+  if (f.error) return shell(`<div class="qc-card"><div class="err">${esc(f.error)}</div></div>`);
+  const head = `<div class="qc-m"><b class="mono">${esc(f.machine_no)}</b><span>${esc(f.machine_name || '')}</span><small class="sub">${esc(f.location || '')} · ${dmy(todayIso())}</small></div>`;
+  const doneBox = d => `<div class="qc-card qc-done ${d.ng ? 'ng' : 'ok'}">${head}<div class="qc-res">${d.ng ? `<b class="bad-t">พบ NG ${d.ng} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>'}<span>ตรวจแล้ววันนี้ โดย ${esc(d.by)} · ${hhmm(d.at)} น.</span></div>
+    ${d.ng ? '<p class="qc-warn">แจ้งหัวหน้างานทันที และอย่าเดินเครื่องจนกว่าจะได้รับอนุญาต · ผลตรวจขึ้นในระบบให้ Foreman Shift แจ้งซ่อมต่อแล้ว</p>' : '<p class="sub">ใช้งานเครื่องได้ตามปกติ</p>'}</div>`;
+  if (f.done) return shell(doneBox(f.done));
+  if (!f.template) return shell(`<div class="qc-card">${head}<div class="empty">เครื่องนี้ยังไม่มีแบบฟอร์มตรวจประจำวัน</div></div>`);
+  const items = f.template.items || []; let nm0 = ''; try { nm0 = localStorage.getItem(QC_NAME) || ''; } catch (e) {}
+  shell(`<div class="qc-card">${head}<span class="sub">แบบฟอร์ม ${esc(f.template.name)} · ${items.length} ข้อ</span></div>
+    <div class="qc-card"><div class="field"><label for="qcName">ชื่อผู้ตรวจ <span class="req">*</span></label><input id="qcName" class="inp" maxlength="60" autocomplete="name" placeholder="ชื่อ-นามสกุล หรือชื่อเล่น" value="${esc(nm0)}" data-ckupd></div></div>
+    <div class="qc-card">${items.some(i => i.k !== 'num') ? '<button class="btn ghost sm" id="ckAllOk">ข้อที่ยังไม่เลือก → OK ทั้งหมด</button>' : ''}${ckItems(items)}
+    <div class="field"><label for="ckNote">หมายเหตุ (ถ้ามี)</label><textarea id="ckNote" class="inp" rows="2"></textarea></div></div>
+    <div class="qc-go"><button class="btn" id="ckGo" disabled>บันทึกผลตรวจ</button><span class="sub" id="ckLeft"></span></div>`);
+  const nameOk = () => $('#qcName').value.trim().length >= 2;
+  const st = ckWire(items, nameOk);
+  $('#ckGo').onclick = async () => {
+    const go = $('#ckGo'); go.disabled = true;
+    try {
+      const r = st(), name = $('#qcName').value.trim();
+      const answers = items.map((it, i) => Object.assign(it.k === 'num' ? { v: r[i].v } : { ok: r[i].ok }, r[i].ok ? {} : { note: $('#ckn' + i).value.trim() || null }));
+      const { data, error } = await sb.rpc('qr_check_submit', { p_key: QC_KEY, p_name: name, p_answers: answers, p_note: $('#ckNote').value.trim() || null });
+      if (error) throw error;
+      try { localStorage.setItem(QC_NAME, name); } catch (e) {}
+      shell(doneBox({ ng: data.ng, by: name, at: new Date().toISOString() })); window.scrollTo(0, 0);
+    } catch (e) { go.disabled = false; fail(e); }
+  };
 }
 function ckForm(no) {
   const m = M(no), t = ckOf(m);
@@ -2054,26 +2124,11 @@ function ckForm(no) {
   modal(`<div class="h-row" style="margin:0 0 4px"><h2 style="margin:0;flex:1">ตรวจก่อนใช้งาน · ${esc(no)}</h2><button class="btn ghost" data-close>ปิด</button></div>
     <p class="sub" style="margin-top:0">${esc(m.machine_name || '')} · ${esc(t.name)} · ${dmy(todayIso())} · ผู้ตรวจ ${esc(nm(S.me.email))}</p>
     ${items.some(i => i.k !== 'num') ? '<button class="btn ghost sm" id="ckAllOk">ข้อที่ยังไม่เลือก → OK ทั้งหมด</button>' : ''}
-    <ol class="ck-list">${items.map((it, i) => `<li class="ck-it" data-i="${i}"><div class="ck-q">${esc(it.t)}${it.k === 'num' && (it.min != null || it.max != null) ? `<span class="sub"> · เกณฑ์ ${it.min ?? '…'} – ${it.max ?? '…'} ${esc(it.u || '')}</span>` : ''}</div>
-      <div class="ck-a">${it.k === 'num' ? `<label class="sr" for="ckv${i}">ค่าที่วัดได้</label><input id="ckv${i}" class="inp ck-v" type="number" step="any" inputmode="decimal" placeholder="ค่า"><span class="ck-u">${esc(it.u || '')}</span><span class="ck-auto" id="cka${i}"></span>`
-        : `<div class="ck-seg" role="radiogroup" aria-label="ผลข้อ ${i + 1}"><label class="okb"><input type="radio" name="ck${i}" value="1"><span>OK</span></label><label class="ngb"><input type="radio" name="ck${i}" value="0"><span>NG</span></label></div>`}</div>
-      <label class="sr" for="ckn${i}">อาการที่พบ</label><input class="inp ck-note" id="ckn${i}" placeholder="อาการที่พบ (ข้อนี้ NG)" hidden></li>`).join('')}</ol>
+    ${ckItems(items)}
     <div class="field"><label for="ckNote">หมายเหตุ (ถ้ามี)</label><textarea id="ckNote" class="inp" rows="2"></textarea></div>
     <div class="field"><label for="ckPh">แนบรูป (ถ้ามี · ไม่เกิน 3 รูป)</label><input id="ckPh" type="file" accept="image/*" multiple></div>
     <div class="btns" style="margin-top:12px"><button class="btn" id="ckGo" disabled>บันทึกผลตรวจ</button><span class="sub" id="ckLeft"></span></div>`, 'wide');
-  const st = () => items.map((it, i) => {
-    if (it.k === 'num') { const v0 = $('#ckv' + i).value.trim(); if (v0 === '') return null; const v = Number(v0); return { v, ok: (it.min == null || v >= it.min) && (it.max == null || v <= it.max) }; }
-    const c = document.querySelector(`input[name="ck${i}"]:checked`); return c ? { ok: c.value === '1' } : null;
-  });
-  const upd = () => {
-    const r = st();
-    r.forEach((x, i) => { const ng = !!x && !x.ok, li = document.querySelector(`.ck-it[data-i="${i}"]`); $('#ckn' + i).hidden = !ng; li.classList.toggle('is-ng', ng); li.classList.toggle('is-ok', !!x && x.ok); if (items[i].k === 'num') $('#cka' + i).textContent = x ? (x.ok ? 'OK' : 'NG นอกเกณฑ์') : ''; });
-    const left = r.filter(x => !x).length; $('#ckGo').disabled = left > 0;
-    $('#ckLeft').textContent = left ? `เหลือ ${left} ข้อ` : (r.some(x => !x.ok) ? `NG ${r.filter(x => !x.ok).length} ข้อ` : 'ปกติทุกข้อ');
-  };
-  [...$$('#modal .ck-list input')].forEach(el => el.addEventListener(el.type === 'number' ? 'input' : 'change', upd));
-  $('#ckAllOk') && ($('#ckAllOk').onclick = () => { items.forEach((it, i) => { if (it.k !== 'num' && !document.querySelector(`input[name="ck${i}"]:checked`)) document.querySelector(`input[name="ck${i}"][value="1"]`).checked = true; }); upd(); });
-  upd();
+  const st = ckWire(items);
   $('#ckGo').onclick = async () => {
     const go = $('#ckGo'); go.disabled = true;
     try {
@@ -2091,7 +2146,7 @@ function ckView(id) {
   const r = (D.ckRuns || []).find(x => String(x.id) === String(id)); if (!r) return;
   const m = M(r.machine_no);
   modal(`<div class="h-row" style="margin:0 0 4px"><h2 style="margin:0;flex:1">ผลตรวจ ${esc(r.machine_no)} · ${dmy(r.run_date)}</h2><button class="btn ghost" data-close>ปิด</button></div>
-    <p class="sub" style="margin-top:0">${esc(m.machine_name || '')} · ${esc(r.template_name || '')} · โดย ${esc(nm(r.actor))} ${hhmm(r.created_at)} น. · ${r.ng_count ? `<b class="bad-t">NG ${r.ng_count} ข้อ</b>` : 'ปกติทุกข้อ'}</p>
+    <p class="sub" style="margin-top:0">${esc(m.machine_name || '')} · ${esc(r.template_name || '')} · โดย ${esc(ckWho(r))} ${hhmm(r.created_at)} น. · ${r.ng_count ? `<b class="bad-t">NG ${r.ng_count} ข้อ</b>` : 'ปกติทุกข้อ'}</p>
     <ol class="ck-list ro">${(r.results || []).map(x => `<li class="ck-it ${x.ok ? 'is-ok' : 'is-ng'}"><div class="ck-q">${esc(x.t)}${x.note ? `<div class="sub bad-t">${esc(x.note)}</div>` : ''}</div><div class="ck-a"><b>${x.k === 'num' ? `${esc(String(x.v))} ${esc(x.u || '')}` : x.ok ? 'OK' : 'NG'}</b>${x.k === 'num' && !x.ok ? ' <span class="sub">นอกเกณฑ์</span>' : ''}</div></li>`).join('')}</ol>
     ${r.note ? `<p><b>หมายเหตุ:</b> ${esc(r.note)}</p>` : ''}
     ${r.ng_count && canReport() && r.run_date === todayIso() ? `<div class="btns" style="margin:10px 0"><button class="btn" id="ckReport">${IC.new}<span>แจ้งซ่อมจากข้อ NG</span></button><span class="sub">กรอกเครื่องและอาการให้ แก้ไขได้ก่อนส่ง</span></div>` : ''}
@@ -2116,9 +2171,9 @@ function ckPage() {
   if (!D.hasChecklist) return `<div class="h-row"><h1>ตรวจเครื่องประจำวัน</h1></div><div class="empty">ยังไม่ได้เปิดใช้ · ผู้ดูแลระบบ รัน supabase/install.sql ใน Supabase</div>`;
   const ms = ckMachines().sort((a, b) => (!!ckToday(a.machine_no)) - (!!ckToday(b.machine_no)) || a.machine_no.localeCompare(b.machine_no));
   const done = ms.filter(m => ckToday(m.machine_no)).length;
-  const today = `<div class="fbar"><label class="sr" for="ckq">ค้นหาเครื่อง</label><input id="ckq" class="search" placeholder="ค้นหาเครื่อง" value="${esc(S.ckq || '')}"></div>` + (ms.length ? `<div class="tbl-wrap"><table><thead><tr><th>เครื่อง</th><th>แบบฟอร์ม</th><th>วันนี้</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${ms.map(m => { const r = ckToday(m.machine_no); return `<tr data-q="${ckQ(m)}"><td><a href="?m=${encodeURIComponent(m.machine_no)}" class="folio" data-scan="${esc(m.machine_no)}">${esc(m.machine_no)}</a> ${esc(m.machine_name || '')}<br><span class="sub">${esc(m.location || '')}</span></td><td>${esc(ckOf(m).name)}</td><td>${ckStat(m)}</td><td>${r ? `${esc(nm(r.actor))}<br><span class="sub">${hhmm(r.created_at)} น.</span>` : '<span class="sub">-</span>'}</td><td>${r ? `<button class="btn ghost sm" data-ckview="${r.id}">ดูผล</button>` : `<button class="btn sm" data-ck="${esc(m.machine_no)}">ตรวจ</button>`}</td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty">ยังไม่มีเครื่องที่ต้องตรวจประจำวัน${isAdmin() ? ' · ไปที่แท็บ “แบบฟอร์ม” แล้วเลือกเครื่องที่ใช้แบบฟอร์มนั้น' : ''}</div>`);
+  const today = `<div class="fbar"><label class="sr" for="ckq">ค้นหาเครื่อง</label><input id="ckq" class="search" placeholder="ค้นหาเครื่อง" value="${esc(S.ckq || '')}"></div>` + (ms.length ? `<div class="tbl-wrap"><table><thead><tr><th>เครื่อง</th><th>แบบฟอร์ม</th><th>วันนี้</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${ms.map(m => { const r = ckToday(m.machine_no); return `<tr data-q="${ckQ(m)}"><td><a href="?m=${encodeURIComponent(m.machine_no)}" class="folio" data-scan="${esc(m.machine_no)}">${esc(m.machine_no)}</a> ${esc(m.machine_name || '')}<br><span class="sub">${esc(m.location || '')}</span></td><td>${esc(ckOf(m).name)}</td><td>${ckStat(m)}</td><td>${r ? `${esc(ckWho(r))}<br><span class="sub">${hhmm(r.created_at)} น.</span>` : '<span class="sub">-</span>'}</td><td>${r ? `<button class="btn ghost sm" data-ckview="${r.id}">ดูผล</button>` : `<button class="btn sm" data-ck="${esc(m.machine_no)}">ตรวจ</button>`}</td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty">ยังไม่มีเครื่องที่ต้องตรวจประจำวัน${isAdmin() ? ' · ไปที่แท็บ “แบบฟอร์ม” แล้วเลือกเครื่องที่ใช้แบบฟอร์มนั้น' : ''}</div>`);
   const runs = (D.ckRuns || []).filter(r => !S.ckNg || r.ng_count);
-  const hist = `<div class="fbar"><label><input type="checkbox" id="ckNg" ${S.ckNg ? 'checked' : ''}> แสดงเฉพาะที่มี NG</label></div>` + (runs.length ? `<div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>เครื่อง</th><th>ผล</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${runs.map(r => `<tr><td class="num">${dmy(r.run_date)} · ${hhmm(r.created_at)}</td><td><b class="mono">${esc(r.machine_no)}</b> ${esc(M(r.machine_no).machine_name || '')}</td><td>${r.ng_count ? `<span class="pill s-rej">NG ${r.ng_count} ข้อ</span>` : '<span class="pill s-confirm">ปกติ</span>'}</td><td>${esc(nm(r.actor))}</td><td><button class="btn ghost sm" data-ckview="${r.id}">ดู</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">ยังไม่มีผลตรวจ</div>');
+  const hist = `<div class="fbar"><label><input type="checkbox" id="ckNg" ${S.ckNg ? 'checked' : ''}> แสดงเฉพาะที่มี NG</label></div>` + (runs.length ? `<div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>เครื่อง</th><th>ผล</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${runs.map(r => `<tr><td class="num">${dmy(r.run_date)} · ${hhmm(r.created_at)}</td><td><b class="mono">${esc(r.machine_no)}</b> ${esc(M(r.machine_no).machine_name || '')}</td><td>${r.ng_count ? `<span class="pill s-rej">NG ${r.ng_count} ข้อ</span>` : '<span class="pill s-confirm">ปกติ</span>'}</td><td>${esc(ckWho(r))}</td><td><button class="btn ghost sm" data-ckview="${r.id}">ดู</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">ยังไม่มีผลตรวจ</div>');
   const forms = `<div class="ck-tpls">${(D.ckTpl || []).map(t => { const n = D.machines.filter(m => m.checklist_template === t.id).length; return `<div class="card ck-tpl"><h3>${esc(t.name)}</h3><span class="sub">${t.items.length} ข้อ · ใช้กับ ${n} เครื่อง</span><ol>${t.items.slice(0, 4).map(i => `<li>${esc(i.t)}${i.k === 'num' ? ` <span class="sub">(${esc(i.u || 'ตัวเลข')})</span>` : ''}</li>`).join('')}${t.items.length > 4 ? `<li class="sub">… อีก ${t.items.length - 4} ข้อ</li>` : ''}</ol><button class="btn ghost sm" data-cktpl="${esc(t.id)}">${isAdmin() ? 'แก้ไข / เลือกเครื่อง' : 'ดูทั้งหมด'}</button></div>`; }).join('')}</div>${isAdmin() ? '<button class="btn" data-cktpl="" style="margin-top:12px">+ แบบฟอร์มใหม่</button>' : ''}`;
   return `<div class="h-row"><h1>ตรวจเครื่องประจำวัน</h1><span class="sub">วันนี้ ${done} / ${ms.length} เครื่อง</span>${moreMenu(['<button class="mi" data-ckx="0">Export ผลตรวจ เดือนนี้ (Excel)</button>', '<button class="mi" data-ckx="1">Export ผลตรวจ เดือนก่อน (Excel)</button>'])}</div>
     ${tabs('ck', [['today', 'วันนี้', today, ms.length - done], ['hist', 'ประวัติ 60 วัน', hist], ['forms', 'แบบฟอร์ม', forms, (D.ckTpl || []).length]])}`;
@@ -2129,8 +2184,8 @@ async function ckExport(back) {
     const from = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`, e = new Date(d); e.setMonth(e.getMonth() + 1); const to = `${e.getFullYear()}-${pad(e.getMonth() + 1)}-01`;
     const { data, error } = await sb.from('checklist_runs').select('*').gte('run_date', from).lt('run_date', to).order('run_date');
     if (error) throw error; if (!data.length) return toast('ไม่มีผลตรวจในเดือนนี้');
-    const sum = data.map(r => ({ 'วันที่': r.run_date, 'เวลา': hhmm(r.created_at), 'Machine number': r.machine_no, 'ชื่อเครื่อง': M(r.machine_no).machine_name || '', 'แบบฟอร์ม': r.template_name || '', 'ผู้ตรวจ': nm(r.actor), 'NG (ข้อ)': r.ng_count, 'หมายเหตุ': r.note || '' }));
-    const det = data.flatMap(r => (r.results || []).map((x, i) => ({ 'วันที่': r.run_date, 'Machine number': r.machine_no, 'ข้อ': i + 1, 'หัวข้อ': x.t, 'ผล': x.ok ? 'OK' : 'NG', 'ค่าที่วัด': x.k === 'num' ? x.v : '', 'หน่วย': x.u || '', 'อาการ (NG)': x.note || '', 'ผู้ตรวจ': nm(r.actor) })));
+    const sum = data.map(r => ({ 'วันที่': r.run_date, 'เวลา': hhmm(r.created_at), 'Machine number': r.machine_no, 'ชื่อเครื่อง': M(r.machine_no).machine_name || '', 'แบบฟอร์ม': r.template_name || '', 'ผู้ตรวจ': ckWho(r), 'NG (ข้อ)': r.ng_count, 'หมายเหตุ': r.note || '' }));
+    const det = data.flatMap(r => (r.results || []).map((x, i) => ({ 'วันที่': r.run_date, 'Machine number': r.machine_no, 'ข้อ': i + 1, 'หัวข้อ': x.t, 'ผล': x.ok ? 'OK' : 'NG', 'ค่าที่วัด': x.k === 'num' ? x.v : '', 'หน่วย': x.u || '', 'อาการ (NG)': x.note || '', 'ผู้ตรวจ': ckWho(r) })));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sum), 'สรุปรายวัน'); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(det), 'รายละเอียดทุกข้อ');
     XLSX.writeFile(wb, `CAPD-Checklist-${from.slice(0, 7)}.xlsx`);
   } catch (e) { fail(e); }
@@ -2205,7 +2260,7 @@ function opHome() {
     ${D.hasMap && D.plans.length ? `<button class="btn ghost op-map" data-nav="map">${IC.map}<span>ดูแผนผัง: เครื่องไหนยังไม่ได้ตรวจ</span></button>` : ''}
     <h3 class="sec">เครื่องที่ต้องตรวจวันนี้ <span class="sub">ตรวจแล้ว ${done} / ${ms.length}</span></h3>
     ${ms.length ? `<div class="fbar"><label class="sr" for="ckq">ค้นหาเครื่อง</label><input id="ckq" class="search" placeholder="ค้นหาเครื่อง" value="${esc(S.ckq || '')}"></div>
-    <div class="ck-mlist">${ms.map(m => { const r = ckToday(m.machine_no); return `<button class="ck-m" data-q="${ckQ(m)}" ${r ? `data-ckview="${r.id}"` : `data-ck="${esc(m.machine_no)}"`}><span class="ck-mn"><b class="mono">${esc(m.machine_no)}</b> ${esc(m.machine_name || '')}<small>${esc(m.location || '')}${r ? ` · ${esc(nm(r.actor))} ${hhmm(r.created_at)} น.` : ''}</small></span>${ckStat(m)}</button>`; }).join('')}</div>` : '<div class="empty">ยังไม่มีเครื่องที่ต้องตรวจ · แจ้งผู้ดูแลระบบให้เลือกเครื่องในแบบฟอร์มตรวจ</div>'}`;
+    <div class="ck-mlist">${ms.map(m => { const r = ckToday(m.machine_no); return `<button class="ck-m" data-q="${ckQ(m)}" ${r ? `data-ckview="${r.id}"` : `data-ck="${esc(m.machine_no)}"`}><span class="ck-mn"><b class="mono">${esc(m.machine_no)}</b> ${esc(m.machine_name || '')}<small>${esc(m.location || '')}${r ? ` · ${esc(ckWho(r))} ${hhmm(r.created_at)} น.` : ''}</small></span>${ckStat(m)}</button>`; }).join('')}</div>` : '<div class="empty">ยังไม่มีเครื่องที่ต้องตรวจ · แจ้งผู้ดูแลระบบให้เลือกเครื่องในแบบฟอร์มตรวจ</div>'}`;
 }
 function opScan(m) {
   const ph = (D.mphotos || []).filter(x => x.machine_no === m.machine_no).sort((a, b) => (b.is_main ? 1 : 0) - (a.is_main ? 1 : 0))[0];
@@ -3091,6 +3146,11 @@ function bind() {
   $('#dashPrint') && ($('#dashPrint').onclick = () => window.print());
   $$('[data-newfor]').forEach(b => b.onclick = () => { S.prefill = b.dataset.newfor; S.view = 'new'; render(); window.scrollTo(0, 0); });
   $$('[data-qr]').forEach(b => b.onclick = () => printQR([M(b.dataset.qr)]));
+  $$('[data-qrreset]').forEach(b => b.onclick = async () => {
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'ยืนยัน: QR เดิมที่ติดอยู่จะใช้ไม่ได้'; return; }
+    const { error } = await sb.rpc('qr_check_reset', { p_machine: b.dataset.qrreset }); if (error) return fail(error);
+    toast('ออก QR ใหม่แล้ว · พิมพ์แล้วติดแทนอันเดิม'); printQR([M(b.dataset.qrreset)]);
+  });
   $$('[data-tag]').forEach(b => b.onclick = () => { const [no, kind] = b.dataset.tag.split('|'); const m = M(no); printTags(kind ? [{ m, kind }] : tagsFor(m)); });
   $$('[data-tagjob]').forEach(b => b.onclick = () => { const q = D.requests.find(x => x.id === S.sel); if (q) printTags([{ m: M(q.machine_no), kind: q.pmcal_kind || 'PM', q: q.status === 'closed' ? q : null }]); });
   $('#qrAll') && ($('#qrAll').onclick = () => printQR(D.machines.filter(m => m.status !== 'Inactive')));
@@ -3232,6 +3292,7 @@ async function boot() {
   const { data } = await sb.auth.getSession();
   if (data?.session && !err) await enter(data.session);
   else if (TRIAL_USER) await enter({ user: { email: TRIAL_USER } });
+  else if (QC_KEY && !err) await qcPage();
   else if (!S.me) renderLogin(err);
 }
 boot();

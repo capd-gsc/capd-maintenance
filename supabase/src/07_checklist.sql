@@ -25,6 +25,7 @@ create table if not exists public.checklist_runs (
   created_at     timestamptz not null default now(),
   unique (machine_no, run_date)
 );
+alter table public.checklist_runs add column if not exists checker_name text;   -- ชื่อผู้ตรวจที่พิมพ์เอง (ตรวจผ่าน QR ไม่ต้อง Login)
 create index if not exists checklist_runs_date on public.checklist_runs(run_date desc);
 
 -- ผู้ตรวจ วันที่ และจำนวน NG มาจากฐานข้อมูลเสมอ (แก้จากหน้าเว็บไม่ได้)
@@ -32,7 +33,16 @@ create or replace function public.checklist_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare n int;
 begin
-  if not public.cur_any() then raise exception 'ไม่มีสิทธิ์ใช้งานระบบ'; end if;
+  -- ตรวจผ่าน QR (ไม่ต้อง Login): ค่านี้ตั้งได้จาก qr_check_submit เท่านั้น
+  if coalesce(current_setting('capd.qr_check', true), '') = new.machine_no then
+    new.actor := 'qr';
+    new.checker_name := nullif(btrim(new.checker_name), '');
+    if new.checker_name is null then raise exception 'กรอกชื่อผู้ตรวจ'; end if;
+  else
+    if not public.cur_any() then raise exception 'ไม่มีสิทธิ์ใช้งานระบบ'; end if;
+    new.actor := public.my_email();
+    new.checker_name := null;
+  end if;
   if not exists (select 1 from public.machines where machine_no = new.machine_no and status <> 'Inactive') then
     raise exception 'ไม่พบเครื่อง % หรือเครื่องยกเลิกใช้งาน', new.machine_no;
   end if;
@@ -42,7 +52,6 @@ begin
   end if;
   select count(*) into n from jsonb_array_elements(new.results) e where e->>'ok' = 'false';
   new.ng_count := n;
-  new.actor := public.my_email();
   new.run_date := (now() at time zone 'Asia/Bangkok')::date;
   new.created_at := now();
   if exists (select 1 from unnest(new.photos) p where p not like 'checklists/%') then raise exception 'ที่เก็บรูปไม่ถูกต้อง'; end if;
@@ -145,3 +154,89 @@ insert into public.checklist_templates(id, name, items) values
   {"t":"เบรกหยุดได้ทันที ไม่ไหลลง","k":"ok"},
   {"t":"ป้ายพิกัดยก (SWL) และสติกเกอร์ Load test ยังไม่หมดอายุ","k":"ok"}]'::jsonb)
 on conflict (id) do nothing;
+
+-- ---------- ตรวจก่อนใช้งานผ่าน QR โดยไม่ต้อง Login (ผู้ช่วยที่ไม่มีบัญชี) ----------
+-- QR ที่ติดเครื่องมีรหัสลับประจำเครื่อง · ใช้ได้แค่ "ดูแบบฟอร์ม" และ "บันทึกผลตรวจของเครื่องนั้น วันละครั้ง"
+-- อ่านหรือแก้ข้อมูลอื่นไม่ได้ · ถ้า QR หลุดออกไป ผู้ดูแลระบบออกรหัสใหม่ได้ (QR เดิมใช้ไม่ได้ทันที)
+create table if not exists public.machine_check_keys (
+  machine_no  text primary key references public.machines(machine_no) on delete cascade on update cascade,
+  key         text not null unique default replace(gen_random_uuid()::text, '-', ''),
+  created_at  timestamptz not null default now()
+);
+insert into public.machine_check_keys(machine_no) select machine_no from public.machines on conflict do nothing;
+create or replace function public.machine_check_key_new() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin insert into public.machine_check_keys(machine_no) values (new.machine_no) on conflict do nothing; return new; end $$;
+drop trigger if exists machine_check_key_new on public.machines;
+create trigger machine_check_key_new after insert on public.machines for each row execute function public.machine_check_key_new();
+alter table public.machine_check_keys enable row level security;
+drop policy if exists ck_key_read on public.machine_check_keys;
+create policy ck_key_read on public.machine_check_keys for select to authenticated using (public.cur_admin());   -- ผู้ดูแลระบบใช้พิมพ์ QR
+revoke all on public.machine_check_keys from anon, authenticated;
+grant select on public.machine_check_keys to authenticated;
+
+-- แบบฟอร์มของเครื่องจาก QR (ไม่เปิดเผยอีเมลหรือข้อมูลอื่น)
+create or replace function public.qr_check_form(p_key text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare m record; t record; r record;
+begin
+  select x.* into m from public.machine_check_keys k join public.machines x on x.machine_no = k.machine_no where k.key = p_key and length(p_key) >= 20;
+  if not found then return jsonb_build_object('error', 'QR นี้ใช้ไม่ได้แล้ว ขอ QR ใหม่จากผู้ดูแลระบบ'); end if;
+  if m.status = 'Inactive' then return jsonb_build_object('error', 'เครื่อง ' || m.machine_no || ' ยกเลิกใช้งานแล้ว'); end if;
+  select * into t from public.checklist_templates where id = m.checklist_template;
+  select c.created_at, c.ng_count, coalesce(c.checker_name, u.full_name, 'ผู้ใช้ในระบบ') as who into r
+    from public.checklist_runs c left join public.app_users u on u.email = c.actor
+   where c.machine_no = m.machine_no and c.run_date = (now() at time zone 'Asia/Bangkok')::date;
+  return jsonb_build_object('machine_no', m.machine_no, 'machine_name', m.machine_name, 'location', m.location,
+    'template', case when t.id is null then null else jsonb_build_object('name', t.name, 'items', t.items) end,
+    'done', case when r.created_at is null then null else jsonb_build_object('by', r.who, 'at', r.created_at, 'ng', r.ng_count) end);
+end $$;
+
+-- บันทึกผลตรวจจาก QR · ฐานข้อมูลคิดผล OK/NG ของข้อที่เป็นตัวเลขเอง ตามเกณฑ์ในแบบฟอร์ม
+create or replace function public.qr_check_submit(p_key text, p_name text, p_answers jsonb, p_note text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare m record; t record; it jsonb; a jsonb; res jsonb := '[]'::jsonb; e jsonb; v numeric; ok boolean; n int; i int; nm text := btrim(coalesce(p_name, ''));
+begin
+  select x.* into m from public.machine_check_keys k join public.machines x on x.machine_no = k.machine_no where k.key = p_key and length(p_key) >= 20;
+  if not found then raise exception 'QR นี้ใช้ไม่ได้แล้ว ขอ QR ใหม่จากผู้ดูแลระบบ'; end if;
+  select * into t from public.checklist_templates where id = m.checklist_template;
+  if t.id is null then raise exception 'เครื่อง % ยังไม่มีแบบฟอร์มตรวจ', m.machine_no; end if;
+  if length(nm) < 2 or length(nm) > 60 then raise exception 'กรอกชื่อผู้ตรวจ (2–60 ตัวอักษร)'; end if;
+  n := jsonb_array_length(t.items);
+  if jsonb_typeof(p_answers) is distinct from 'array' or jsonb_array_length(p_answers) <> n then raise exception 'ผลตรวจไม่ครบทุกข้อ'; end if;
+  for i in 0 .. n - 1 loop
+    it := t.items -> i; a := p_answers -> i;
+    if it->>'k' = 'num' then
+      begin v := (a->>'v')::numeric; exception when others then v := null; end;
+      if v is null then raise exception 'ข้อ % ต้องกรอกค่าที่วัดได้', i + 1; end if;
+      ok := (it->'min' is null or jsonb_typeof(it->'min') = 'null' or v >= (it->>'min')::numeric) and (it->'max' is null or jsonb_typeof(it->'max') = 'null' or v <= (it->>'max')::numeric);
+      e := jsonb_build_object('t', it->>'t', 'k', 'num', 'ok', ok, 'v', v, 'u', coalesce(it->>'u', ''), 'min', it->'min', 'max', it->'max');
+    else
+      if jsonb_typeof(a->'ok') is distinct from 'boolean' then raise exception 'ข้อ % ยังไม่ได้เลือก OK / NG', i + 1; end if;
+      ok := (a->>'ok')::boolean;
+      e := jsonb_build_object('t', it->>'t', 'k', 'ok', 'ok', ok);
+    end if;
+    if not ok then e := e || jsonb_build_object('note', nullif(left(btrim(coalesce(a->>'note', '')), 200), '')); end if;
+    res := res || jsonb_build_array(e);
+  end loop;
+  perform set_config('capd.qr_check', m.machine_no, true);
+  insert into public.checklist_runs(machine_no, template_id, template_name, results, note, checker_name)
+  values (m.machine_no, t.id, t.name, res, nullif(left(btrim(coalesce(p_note, '')), 500), ''), nm) returning ng_count into n;
+  perform set_config('capd.qr_check', '', true);
+  return jsonb_build_object('ng', n);
+end $$;
+
+-- ผู้ดูแลระบบออกรหัส QR ใหม่ (QR เดิมของเครื่องนั้นใช้ไม่ได้ทันที)
+create or replace function public.qr_check_reset(p_machine text) returns text
+language plpgsql security definer set search_path = public as $$
+declare k text;
+begin
+  if not public.cur_admin() then raise exception 'เฉพาะผู้ดูแลระบบ'; end if;
+  insert into public.machine_check_keys(machine_no) values (p_machine)
+  on conflict (machine_no) do update set key = replace(gen_random_uuid()::text, '-', ''), created_at = now()
+  returning key into k;
+  return k;
+end $$;
+revoke execute on function public.qr_check_form(text), public.qr_check_submit(text, text, jsonb, text), public.qr_check_reset(text) from public;
+grant execute on function public.qr_check_form(text), public.qr_check_submit(text, text, jsonb, text) to anon, authenticated;
+grant execute on function public.qr_check_reset(text) to authenticated;
