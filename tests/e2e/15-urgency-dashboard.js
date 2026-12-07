@@ -68,7 +68,7 @@ const main=await p.textContent('#main');
 ok(main.includes(A)&&main.includes('รอ Admin แจ้งซ่อม'),'stopped machine listed with what it is waiting for');
 ok(await p.locator('.dash-kpi b.u-Critical').count()===1,'overdue count highlighted');
 ok(await p.locator('.stg').count()>=2,'open jobs by stage');
-ok(await p.locator('.mchart > div').count()===12,'PM / CAL monthly chart has 12 months');
+ok(await p.locator('.pmchart > div').count()===12,'PM / CAL monthly chart has 12 months');
 await p.click('[data-dash="test"]');await W(300);
 const t2=await p.locator('.dash-tile').evaluateAll(xs=>xs.map(x=>x.querySelector('span').textContent.trim()+'='+x.querySelector('b').textContent.trim()));
 ok(t2.includes('หยุดซ่อม=0')&&t2.includes('ใช้ได้ มีงานค้าง=1'),'filter เครื่องทดสอบ shows only test machines');
