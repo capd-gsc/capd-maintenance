@@ -1,0 +1,33 @@
+# กันฐานข้อมูล Supabase (แพ็กเกจฟรี) ถูกหยุดชั่วคราวเมื่อไม่มีการใช้งาน 7 วัน
+# ส่งคำขอเล็ก ๆ ไปที่ฐานข้อมูลทุก 3 วัน (09:17 น. เวลาไทย) · ใช้คีย์สาธารณะใน js/config.js เท่านั้น ไม่มีรหัสลับ
+# คำขอนี้ถามแบบฟอร์มตรวจด้วยรหัส QR ที่ไม่มีจริง จึงอ่านหรือเปลี่ยนข้อมูลใด ๆ ไม่ได้
+# กดรันเองได้ที่แท็บ Actions → Supabase keep-alive → Run workflow
+name: Supabase keep-alive
+on:
+  schedule:
+    - cron: '17 2 */3 * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: js/config.js
+          sparse-checkout-cone-mode: false
+      - name: Ping database
+        run: |
+          URL=$(sed -n "s/.*SUPABASE_URL: '\([^']*\)'.*/\1/p" js/config.js)
+          KEY=$(sed -n "s/.*SUPABASE_ANON_KEY: '\([^']*\)'.*/\1/p" js/config.js)
+          for i in 1 2 3; do
+            CODE=$(curl -s -o out.json -w '%{http_code}' -X POST "$URL/rest/v1/rpc/qr_check_form" \
+              -H "apikey: $KEY" -H 'Content-Type: application/json' -d '{"p_key":"keepalive"}')
+            echo "HTTP $CODE"; cat out.json; echo
+            [ "$CODE" = 200 ] && exit 0
+            sleep 20
+          done
+          echo "::error::ฐานข้อมูลไม่ตอบ อาจถูกหยุดชั่วคราวแล้ว เข้า Supabase Dashboard แล้วกด Restore project"
+          exit 1
