@@ -901,8 +901,7 @@ const VIEWS = {
     return `<div class="h-row"><h1>${esc(m.machine_no)} · ${esc(m.machine_name)}</h1><span class="pill ${m.status === 'Active' ? 's-confirm' : m.status === 'Maintenance' ? 's-wait' : 's-done'}">${esc(m.status)}</span><span class="sp"></span>
       ${canCreate() ? `<button class="btn hide-phone" data-newfor="${esc(m.machine_no)}" data-primary="1">+ แจ้งซ่อมเครื่องนี้</button>` : ''}${moreMenu([
         isAdmin() ? `<button class="mi" data-medit="${esc(m.machine_no)}">แก้ไขข้อมูลเครื่อง</button>` : '',
-        isAdmin() ? `<button class="mi" data-qr="${esc(m.machine_no)}">พิมพ์ QR</button>` : '',
-        isAdmin() && D.hasChecklist ? `<button class="mi" data-qrreset="${esc(m.machine_no)}">ออก QR ใหม่ (QR เดิมใช้ไม่ได้)</button>` : '',
+        isAdmin() ? `<button class="mi" data-qr="${esc(m.machine_no)}">พิมพ์ QR / ออก QR ใหม่</button>` : '',
         m.pm_interval_month || m.cal_interval_month ? `<button class="mi" data-tag="${esc(m.machine_no)}">พิมพ์ Tag PM / CAL</button>` : '',
         D.hasMPhotos ? `<label class="mi" for="mpAdd">เพิ่มรูปเครื่อง</label>` : '',
         D.hasParts ? `<button class="mi" data-vlink="${esc(m.machine_no)}">+ Vendor</button>` : '',
@@ -2019,7 +2018,8 @@ async function printQR(list) {
   // รหัสตรวจก่อนใช้งาน: ผู้ช่วยที่ไม่มีบัญชีสแกนแล้วตรวจได้เลย (ถ้ายังไม่ได้รัน install.sql รุ่นใหม่ จะพิมพ์ QR แบบเดิม)
   const keys = {}; try { const { data, error } = await sb.from('machine_check_keys').select('machine_no, key'); if (!error) (data || []).forEach(k => keys[k.machine_no] = k.key); } catch (e) {}
   const qUrl = m => scanUrl(m.machine_no) + (keys[m.machine_no] ? '&c=' + keys[m.machine_no] : '');
-  modal(`<div class="noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><h2 style="margin:0;flex:1">สติกเกอร์ QR (${list.length})</h2><button class="btn" id="qrPrint">พิมพ์</button><button class="btn ghost" data-close>ปิด</button></div>
+  modal(`<div class="noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><h2 style="margin:0;flex:1">สติกเกอร์ QR (${list.length})</h2>${list.length === 1 && keys[list[0].machine_no] ? '<button class="btn ghost" id="qrReset">ออก QR ใหม่</button>' : ''}<button class="btn" id="qrPrint">พิมพ์</button><button class="btn ghost" data-close>ปิด</button></div>
+    ${list.length === 1 && keys[list[0].machine_no] ? '<p class="sub noprint" style="margin-top:0">กด “ออก QR ใหม่” เมื่อ QR หลุดออกไปนอกพื้นที่หรือสติกเกอร์ชำรุด · QR เดิมที่ติดอยู่จะใช้ไม่ได้ทันที ต้องพิมพ์ใบใหม่ติดแทน</p>' : ''}
     <p class="sub noprint" style="margin-top:0">พิมพ์ลงสติกเกอร์ แล้วติดที่เครื่องจักร สแกนด้วยกล้องมือถือเพื่อแจ้งซ่อมหรือดูใบงานค้าง${Object.keys(keys).length ? ' · ผู้ช่วยที่ไม่มีบัญชีสแกนแล้วตรวจก่อนใช้งานได้เลย (ใส่ชื่อตัวเอง) · ถ้าเคยพิมพ์ QR แบบเดิมไว้ ต้องพิมพ์ใหม่' : ''}</p>
     <div class="qr-sheet">${list.map(m => `<div class="qr-label"><div class="qr-img">${qrSvg(qUrl(m))}</div>
       <div class="qr-txt"><b>${esc(m.machine_no)}</b><span>${esc(m.machine_name)}</span><small>${esc(m.location || '')}</small><em>${keys[m.machine_no] && ckOf(m) ? 'สแกนเพื่อตรวจก่อนใช้งาน · แจ้งซ่อม' : 'สแกนเพื่อแจ้งซ่อม'}</em><small>${esc(C.APP_NAME)}</small></div></div>`).join('')}</div>`);
@@ -2027,6 +2027,12 @@ async function printQR(list) {
   const bg = $('#modal'); const obs = new MutationObserver(() => { if (!document.body.contains(bg)) { document.body.classList.remove('printing-qr'); obs.disconnect(); } });
   obs.observe(document.body, { childList: true });
   $('#qrPrint').onclick = () => window.print();
+  $('#qrReset') && ($('#qrReset').onclick = async e => {
+    const b = e.currentTarget;
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'ยืนยัน: QR เดิมจะใช้ไม่ได้'; b.classList.add('bad-t'); return; }
+    b.disabled = true; const { error } = await sb.rpc('qr_check_reset', { p_machine: list[0].machine_no }); if (error) { b.disabled = false; return fail(error); }
+    toast('ออก QR ใหม่แล้ว · พิมพ์แล้วติดแทนอันเดิม'); printQR(list);
+  });
 }
 
 /* ---------- ตรวจเครื่องก่อนใช้งานประจำวัน (Checklist) ---------- */
@@ -3146,11 +3152,6 @@ function bind() {
   $('#dashPrint') && ($('#dashPrint').onclick = () => window.print());
   $$('[data-newfor]').forEach(b => b.onclick = () => { S.prefill = b.dataset.newfor; S.view = 'new'; render(); window.scrollTo(0, 0); });
   $$('[data-qr]').forEach(b => b.onclick = () => printQR([M(b.dataset.qr)]));
-  $$('[data-qrreset]').forEach(b => b.onclick = async () => {
-    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'ยืนยัน: QR เดิมที่ติดอยู่จะใช้ไม่ได้'; return; }
-    const { error } = await sb.rpc('qr_check_reset', { p_machine: b.dataset.qrreset }); if (error) return fail(error);
-    toast('ออก QR ใหม่แล้ว · พิมพ์แล้วติดแทนอันเดิม'); printQR([M(b.dataset.qrreset)]);
-  });
   $$('[data-tag]').forEach(b => b.onclick = () => { const [no, kind] = b.dataset.tag.split('|'); const m = M(no); printTags(kind ? [{ m, kind }] : tagsFor(m)); });
   $$('[data-tagjob]').forEach(b => b.onclick = () => { const q = D.requests.find(x => x.id === S.sel); if (q) printTags([{ m: M(q.machine_no), kind: q.pmcal_kind || 'PM', q: q.status === 'closed' ? q : null }]); });
   $('#qrAll') && ($('#qrAll').onclick = () => printQR(D.machines.filter(m => m.status !== 'Inactive')));

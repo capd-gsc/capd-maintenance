@@ -3,7 +3,7 @@ const {chromium}=require('playwright');const fs=require('fs');const {Client}=req
 (async()=>{const q=await require('../lib/bridge.js')();const db=new Client(require('../lib/env.js').pg);await db.connect();
 const row=async(s,a)=>(await db.query(s,a)).rows;const one=async(s,a)=>(await row(s,a))[0];
 const b=await chromium.launch();const errs=[];
-const page=async(vp)=>{const p=await b.newPage({viewport:vp||{width:1280,height:900}});require('../lib/reveal.js')(p);p.on('pageerror',e=>errs.push(e.message));
+const page=async(vp)=>{const p=await b.newPage({viewport:vp||{width:1280,height:900},timezoneId:'Asia/Bangkok'});require('../lib/reveal.js')(p);p.on('pageerror',e=>errs.push(e.message));
   await p.route('http://bridge.local/q',async r=>{const res=await q(JSON.parse(r.request().postData()));if(res.error)console.log('   [db refused]',res.error.message);r.fulfill({body:JSON.stringify(res),contentType:'application/json'})});
   await p.route('**/supabase.js',r=>r.fulfill({body:fs.readFileSync(require('../lib/env.js').client,'utf8'),contentType:'application/javascript'}));
   await p.route('**/xlsx.full.min.js',r=>r.fulfill({body:'',contentType:'application/javascript'}));
@@ -87,10 +87,11 @@ await s.click('#logout');await s.waitForTimeout(800);await s.fill('#trEmail',adm
 await s.goto(URL0+'?m=T-01');await s.waitForTimeout(1000);
 await s.evaluate(()=>document.querySelector('[data-qr="T-01"]').click());await s.waitForTimeout(500);
 ok((await s.textContent('.qr-label')).includes('ตรวจก่อนใช้งาน')&&await s.locator('.qr-img svg').count()===1,'QR sticker says it is for the pre-use check');
-await s.evaluate(()=>document.querySelector('[data-close]').click());await s.waitForTimeout(200);
-await s.evaluate(()=>document.querySelector('[data-qrreset="T-01"]').click());await s.waitForTimeout(200);
+ok((await s.textContent(`[data-qr="T-01"]`)).includes("ออก QR ใหม่")&&await s.locator("[data-qrreset]").count()===0,"one menu item: print QR / new QR");
+await s.evaluate(()=>document.querySelector('#qrReset').click());await s.waitForTimeout(200);
 ok((await one("select key from machine_check_keys where machine_no='T-01'")).key===KEY,'first click only asks to confirm');
-await s.evaluate(()=>document.querySelector('[data-qrreset="T-01"]').click());await s.waitForTimeout(700);
+await s.evaluate(()=>document.querySelector('#qrReset').click());await s.waitForTimeout(700);
+ok(await s.locator(".qr-label").count()===1,"after new QR: print window shows the new sticker");
 const K2=(await one("select key from machine_check_keys where machine_no='T-01'")).key;ok(K2!==KEY,'confirmed: new key issued');
 r=await rpc('qr_check_form',{p_key:KEY},'');ok(!!r.data.error,'old QR no longer works');
 r=await rpc('qr_check_form',{p_key:K2},'');ok(!r.data.error&&r.data.done&&r.data.done.by==='สมชาย ผู้ช่วย','new QR works');
