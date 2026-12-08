@@ -50,7 +50,7 @@ create table if not exists public.machines (
   machine_type      text,            -- เครื่องจักร / เครื่องทดสอบ / อื่นๆ
   location          text,
   status            text not null default 'Active',      -- Active / Maintenance / Inactive
-  priority          text not null default 'Normal',      -- Critical / High / Normal
+  priority          text not null default 'Low',         -- High / Medium / Low
   maintenance_type  text not null default 'No Plan',     -- PM / CAL / PM & CAL / No Plan
   responsibility    text,            -- อีเมลช่างผู้รับผิดชอบ
   eng_foreman       text,            -- อีเมล Eng/Foreman
@@ -339,6 +339,8 @@ begin
   end if;
 
   -- UPDATE
+  -- เปลี่ยน Machine number (rename_machine): ใบงานย้ายตามโดยไม่นับเป็นการแก้ใบงาน
+  if coalesce(current_setting('capd.rename', true), '') = '1' and public.only_changed(old, new, array['machine_no']) then return new; end if;
   if new.id is distinct from old.id or new.reporter is distinct from old.reporter or new.created_at is distinct from old.created_at then
     raise exception 'แก้เลขที่ ผู้เปิด หรือวันที่เปิดใบงานไม่ได้';
   end if;
@@ -485,7 +487,7 @@ begin
   if jid is not null then return jid; end if;
   perform set_config('capd.system', '1', true);
   insert into public.requests(machine_no, reporter, symptom, urgency, status, job_type, pmcal_kind, due_date, assignee, technician)
-  values (p_machine, 'system', p_kind || ' ตามแผน ครบกำหนด ' || to_char(due, 'DD/MM/YYYY'),
+  values (p_machine, 'system', p_kind || ' ตามแผน ครบกำหนด ' || to_char(due, 'DD/MM/YY'),
           case when due - (now() at time zone 'Asia/Bangkok')::date <= 30 then 'Medium' else 'Low' end, 'quotation', 'pmcal', p_kind, due, m.responsibility, m.responsibility)
   returning id into jid;
   perform set_config('capd.system', '', true);
@@ -510,7 +512,7 @@ begin
   loop
     if not exists (select 1 from public.requests q where q.machine_no = r.machine_no and q.job_type = 'pmcal' and q.pmcal_kind = r.kind and q.due_date = r.due) then
       insert into public.requests(machine_no, reporter, symptom, urgency, status, job_type, pmcal_kind, due_date, assignee, technician)
-      values (r.machine_no, 'system', r.kind || ' ตามแผน ครบกำหนด ' || to_char(r.due, 'DD/MM/YYYY'),
+      values (r.machine_no, 'system', r.kind || ' ตามแผน ครบกำหนด ' || to_char(r.due, 'DD/MM/YY'),
               case when r.due - today <= 30 then 'Medium' else 'Low' end, 'quotation', 'pmcal', r.kind, r.due, r.responsibility, r.responsibility)
       on conflict do nothing;
       n := n + 1;
@@ -820,6 +822,7 @@ create index if not exists machine_photos_machine on public.machine_photos(machi
 create or replace function public.machine_photo_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+  if tg_op = 'UPDATE' and coalesce(current_setting('capd.rename', true), '') = '1' then return new; end if;   -- เปลี่ยน Machine number
   if tg_op = 'INSERT' then
     new.uploaded_by := public.my_email(); new.created_at := now();
     if new.is_main and not (public.cur_admin() or public.cur_role() = 'foreman_day') then new.is_main := false; end if;
@@ -1098,6 +1101,44 @@ revoke execute on function public.qr_check_form(text), public.qr_check_submit(te
 grant execute on function public.qr_check_form(text), public.qr_check_submit(text, text, jsonb, text) to anon, authenticated;
 grant execute on function public.qr_check_reset(text) to authenticated;
 
+-- ===== 085 เครื่องจักร: Priority High / Medium / Low · เปลี่ยน Machine number · วันหมดอายุเอกสาร =====
+
+-- Priority ในทะเบียนเครื่องใช้ระดับเดียวกับความเร่งด่วน · แปลงค่าเดิมครั้งเดียว (Critical → High, High → Medium, Normal → Low)
+do $$ begin
+  if not exists (select 1 from public.app_settings where key = 'machine_priority_hml') then
+    update public.machines set priority = case priority when 'Critical' then 'High' when 'High' then 'Medium' when 'Normal' then 'Low' else priority end;
+    insert into public.app_settings(key, value) values ('machine_priority_hml', 'done');
+  end if;
+end $$;
+alter table public.machines alter column priority set default 'Low';
+
+-- เลขเครื่องเดิม (สติกเกอร์ QR เก่ายังสแกนเจอ)
+alter table public.machines add column if not exists former_nos text[] not null default '{}';
+
+-- เอกสารที่มีวันหมดอายุ เช่น ใบ Certificate
+alter table public.documents add column if not exists valid_until date;
+
+-- เปลี่ยน Machine number: ใบงาน เอกสาร รูป ผลตรวจ อะไหล่ Vendor ย้ายตามในครั้งเดียว · เฉพาะผู้ดูแลระบบ
+create or replace function public.rename_machine(p_old text, p_new text) returns text
+language plpgsql security definer set search_path = public as $$
+declare n text := btrim(coalesce(p_new, ''));
+begin
+  if not public.cur_admin() then raise exception 'เฉพาะผู้ดูแลระบบ'; end if;
+  if n = '' or length(n) > 40 then raise exception 'Machine number ต้องมี 1–40 ตัวอักษร'; end if;
+  if n = p_old then return n; end if;
+  if not exists (select 1 from public.machines where machine_no = p_old) then raise exception 'ไม่พบเครื่อง %', p_old; end if;
+  if exists (select 1 from public.machines where machine_no = n) then raise exception 'มีเครื่อง % อยู่แล้ว', n; end if;
+  perform set_config('capd.rename', '1', true);
+  update public.machines set former_nos = array_remove(former_nos, n) where n = any(former_nos);
+  update public.machines set machine_no = n, former_nos = array_remove(former_nos, p_old) || p_old, updated_at = now() where machine_no = p_old;
+  update public.spare_parts set machines = array_replace(machines, p_old, n) where p_old = any(machines);
+  update public.vendors set machines = array_replace(machines, p_old, n) where p_old = any(machines);
+  perform set_config('capd.rename', '', true);
+  return n;
+end $$;
+revoke execute on function public.rename_machine(text, text) from public, anon;
+grant execute on function public.rename_machine(text, text) to authenticated;
+
 -- ===== 08 floormap: ผังโรงงาน + ตำแหน่งเครื่องบนผัง (แสดงเครื่องที่ยังไม่ตรวจก่อนใช้งาน) =====
 create table if not exists public.floor_plans (
   id          text primary key check (id ~ '^[a-z0-9_-]{1,40}$'),
@@ -1177,12 +1218,14 @@ begin
     grant execute on function public.ensure_pmcal_jobs() to anon;
     grant execute on function public.pmcal_auto_on(), public.set_pmcal_auto(boolean), public.open_pmcal_job(text, text) to anon;
     grant execute on function public.qr_check_reset(text) to anon;
+    grant execute on function public.rename_machine(text, text) to anon;
   else
     revoke all on public.app_users, public.machines, public.requests, public.request_logs, public.documents, public.spare_parts, public.vendors, public.part_tx, public.machine_photos, public.checklist_templates, public.checklist_runs, public.floor_plans, public.machine_check_keys from anon;
     revoke usage, select on all sequences in schema public from anon;
     revoke execute on function public.ensure_pmcal_jobs() from anon;
     revoke execute on function public.pmcal_auto_on(), public.set_pmcal_auto(boolean), public.open_pmcal_job(text, text) from anon;
     revoke execute on function public.qr_check_reset(text) from anon;
+    revoke execute on function public.rename_machine(text, text) from anon;
   end if;
   revoke select on public.pmcal_reminders from anon;
   return case when p_on then 'โหมดทดลอง: เปิด' else 'โหมดทดลอง: ปิด (ต้อง Login Microsoft 365)' end;

@@ -40,7 +40,7 @@ create table if not exists public.machines (
   machine_type      text,            -- เครื่องจักร / เครื่องทดสอบ / อื่นๆ
   location          text,
   status            text not null default 'Active',      -- Active / Maintenance / Inactive
-  priority          text not null default 'Normal',      -- Critical / High / Normal
+  priority          text not null default 'Low',         -- High / Medium / Low
   maintenance_type  text not null default 'No Plan',     -- PM / CAL / PM & CAL / No Plan
   responsibility    text,            -- อีเมลช่างผู้รับผิดชอบ
   eng_foreman       text,            -- อีเมล Eng/Foreman

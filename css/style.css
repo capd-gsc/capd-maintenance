@@ -1012,3 +1012,35 @@ details.more .mi.bad-t{color:var(--bad)}
 .qc-go{position:sticky;bottom:0;background:var(--bg);padding:10px 0;display:flex;align-items:center;gap:12px}
 .qc-go .btn{flex:1;min-height:48px;font-size:16px}
 .qc-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
+
+/* ===== หน้าเครื่อง: สรุป · ข้อมูลเครื่อง · เอกสาร ===== */
+.msum{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:4px 0 14px}
+.ms-c{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:3px;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:11px 13px;box-shadow:var(--shadow)}
+.ms-c:hover{border-color:var(--line-2)}
+.ms-c:focus-visible{outline:2px solid var(--info);outline-offset:2px}
+.ms-c b{font-size:15.5px;display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}
+.ms-c small{font-size:12.5px;overflow-wrap:anywhere}
+.ms-l{font-size:12px;color:var(--muted);font-weight:600}
+.ms-c .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+.ms-down-c{border-color:var(--bad);background:var(--bad-bg)}
+.ms-cal-c{border-color:#5b3fa8}
+.ms-issue-c{border-color:#d9a514}
+.ms-off .dot,.dot.ms-off{background:var(--idle)}
+.mtop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px;align-items:start;margin-bottom:14px}
+.mtop:has(> .minfo:only-child){grid-template-columns:1fr}
+.mtop .mgal{flex-direction:column;margin:0}
+.minfo .dash-h,.mdocs .dash-h{margin-bottom:10px}
+.mkv{grid-template-columns:170px 1fr;font-size:14px}
+.lnk{all:unset;cursor:pointer;color:var(--info);font-weight:600;font-size:13px;margin-left:6px}
+.lnk:hover{text-decoration:underline}
+.lnk:focus-visible{outline:2px solid var(--info);outline-offset:2px;border-radius:3px}
+.mdocs{margin-bottom:14px}
+.md-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.md-g{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel-2);display:flex;flex-direction:column;gap:7px;min-width:0}
+.md-h{display:flex;align-items:baseline;gap:8px}
+.md-h .lnk{margin-left:auto}
+.md-d{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:14px;min-width:0}
+.md-d .folio{overflow-wrap:anywhere}
+.md-d .sub{font-size:12.5px}
+@media (max-width:1100px){.msum{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:820px){.mtop{grid-template-columns:1fr}.msum{grid-template-columns:repeat(2,minmax(0,1fr))}.mkv{grid-template-columns:120px 1fr}}

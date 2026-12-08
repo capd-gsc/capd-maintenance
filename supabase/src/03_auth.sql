@@ -157,6 +157,8 @@ begin
   end if;
 
   -- UPDATE
+  -- เปลี่ยน Machine number (rename_machine): ใบงานย้ายตามโดยไม่นับเป็นการแก้ใบงาน
+  if coalesce(current_setting('capd.rename', true), '') = '1' and public.only_changed(old, new, array['machine_no']) then return new; end if;
   if new.id is distinct from old.id or new.reporter is distinct from old.reporter or new.created_at is distinct from old.created_at then
     raise exception 'แก้เลขที่ ผู้เปิด หรือวันที่เปิดใบงานไม่ได้';
   end if;
@@ -303,7 +305,7 @@ begin
   if jid is not null then return jid; end if;
   perform set_config('capd.system', '1', true);
   insert into public.requests(machine_no, reporter, symptom, urgency, status, job_type, pmcal_kind, due_date, assignee, technician)
-  values (p_machine, 'system', p_kind || ' ตามแผน ครบกำหนด ' || to_char(due, 'DD/MM/YYYY'),
+  values (p_machine, 'system', p_kind || ' ตามแผน ครบกำหนด ' || to_char(due, 'DD/MM/YY'),
           case when due - (now() at time zone 'Asia/Bangkok')::date <= 30 then 'Medium' else 'Low' end, 'quotation', 'pmcal', p_kind, due, m.responsibility, m.responsibility)
   returning id into jid;
   perform set_config('capd.system', '', true);
@@ -328,7 +330,7 @@ begin
   loop
     if not exists (select 1 from public.requests q where q.machine_no = r.machine_no and q.job_type = 'pmcal' and q.pmcal_kind = r.kind and q.due_date = r.due) then
       insert into public.requests(machine_no, reporter, symptom, urgency, status, job_type, pmcal_kind, due_date, assignee, technician)
-      values (r.machine_no, 'system', r.kind || ' ตามแผน ครบกำหนด ' || to_char(r.due, 'DD/MM/YYYY'),
+      values (r.machine_no, 'system', r.kind || ' ตามแผน ครบกำหนด ' || to_char(r.due, 'DD/MM/YY'),
               case when r.due - today <= 30 then 'Medium' else 'Low' end, 'quotation', 'pmcal', r.kind, r.due, r.responsibility, r.responsibility)
       on conflict do nothing;
       n := n + 1;

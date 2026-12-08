@@ -27,6 +27,7 @@ ok(await anonPol(),'running install.sql again keeps trial on');
 {const u=(await db.query("select id,urgency from requests order by id")).rows;ok(u[0].urgency==='High'&&u[1].urgency==='Low','urgency mapped once: Critical → High, Normal → Low (install run twice)');
 let e=null;try{await db.query("update requests set urgency='Critical' where id='MR-2026-0001'")}catch(x){e=x}ok(!!e,'old urgency value Critical rejected');
 ok((await one("select column_default d from information_schema.columns where table_name='requests' and column_name='urgency'")).d.includes('Medium'),'default urgency is Medium');}
+{const ps=(await db.query("select distinct priority from machines")).rows.map(x=>x.priority);ok(ps.length>0&&ps.every(x=>['High','Medium','Low'].includes(x)),'machine priority mapped to High / Medium / Low: '+ps.join(','));}
 r=await q({op:'insert',t:'spare_parts',payload:{part_no:'P-1',name:'Bearing'},f:[],order:[],email:'',headers:H('user01@scg.com'),ret:true});ok(!r.error,'trial admin adds a spare part');
 // trial helpers cannot be called from the web
 ok(!(await one("select has_function_privilege('anon','public.capd_apply_trial(boolean)','execute') x")).x,'web (anon) cannot switch trial mode');

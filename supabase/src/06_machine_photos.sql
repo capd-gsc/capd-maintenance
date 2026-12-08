@@ -14,6 +14,7 @@ create index if not exists machine_photos_machine on public.machine_photos(machi
 create or replace function public.machine_photo_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
+  if tg_op = 'UPDATE' and coalesce(current_setting('capd.rename', true), '') = '1' then return new; end if;   -- เปลี่ยน Machine number
   if tg_op = 'INSERT' then
     new.uploaded_by := public.my_email(); new.created_at := now();
     if new.is_main and not (public.cur_admin() or public.cur_role() = 'foreman_day') then new.is_main := false; end if;

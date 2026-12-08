@@ -16,7 +16,6 @@ const OPT = {
   loc: ['Extruder Area (Line 91)', 'Extruder Area (Line 98,96,95,92)', 'Injection Area MTD', 'Injection Area COD', 'Office Area MTD', 'Office Area COD', 'Stock Area R/M', 'Stock Area FG AMD', 'Testing Room 1', 'Testing Room 2', 'TD Lab Room 3', 'Weighing Room'],
   mstatus: ['Active', 'Maintenance', 'Inactive'],
   prio: ['High', 'Medium', 'Low'],          // ความเร่งด่วนใบงาน
-  mprio: ['Critical', 'High', 'Normal'],     // Priority ในทะเบียนเครื่อง (คนละเรื่องกับความเร่งด่วน)
   mtype: ['PM', 'CAL', 'PM & CAL', 'No Plan'],
   interval: [1, 2, 3, 4, 6, 12, 24, 36],
   docKind: ['คู่มือ PDF', 'SOP/WI', 'Drawing', 'วิดีโอ', 'วิธีแก้ปัญหาเบื้องต้น', 'Certificate', 'อื่นๆ']
@@ -52,7 +51,7 @@ function dueBadge(q) {
   const t = { ok: ['due-ok', 'เหลือ ' + dur(x.left)], soon: ['due-soon', 'เหลือ ' + dur(x.left)], late: ['due-late', 'เกิน ' + dur(x.left)], held: ['due-held', 'หยุดนับ · พักงาน'], done: ['due-ok', 'ทันกำหนด'], donelate: ['due-late', 'เกินกำหนด ' + dur(x.left)] }[x.state];
   return `<span class="due ${t[0]}" title="กำหนดเสร็จ ${fdt(x.due)}">${t[1]}</span>`;
 }
-const fdt = d => { const x = new Date(d); return `${x.getDate()} ${TH[x.getMonth()]} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
+const fdt = d => { const x = new Date(d); return `${dmy(x)} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
 const holdPill = q => q.hold_reason ? `<span class="pill s-hold" title="${esc(q.hold_note || '')}">พัก: ${esc(q.hold_reason)}${q.hold_since ? ' · ' + daysSince(q.hold_since) + ' วัน' : ''}</span>` : '';
 // Direct Purchase MEMO (SC-F-0030)
 const MEMO_TO = 'ผู้จัดการ Application and Material Development';
@@ -115,16 +114,26 @@ const $$ = s => document.querySelectorAll(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TH = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 const pad = n => String(n).padStart(2, '0');
+// วันที่ทั้งเว็บ: dd/mm/yy (ค.ศ.)
+const dmy = d => {
+  if (!d) return ''; const s = String(d);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(2, 4)}`;
+  const x = d instanceof Date ? d : new Date(d); return isNaN(x) ? '' : `${pad(x.getDate())}/${pad(x.getMonth() + 1)}/${String(x.getFullYear()).slice(2)}`;
+};
 function fd(s, time = true) {
   if (!s) return '-';
   const d = new Date(s); if (isNaN(d)) return '-';
   const dateOnly = typeof s === 'string' && s.length <= 10;
-  return d.getDate() + ' ' + TH[d.getMonth()] + ' ' + d.getFullYear() + (time && !dateOnly ? ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) : '');
+  return dmy(dateOnly ? s.slice(0, 10) : d) + (time && !dateOnly ? ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) : '');
 }
 const localInput = d => { const x = new Date(d); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()) + 'T' + pad(x.getHours()) + ':' + pad(x.getMinutes()); };
 const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
 const money = v => v == null || v === '' ? '-' : Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' บาท';
 const M = no => D.machines.find(m => m.machine_no === no) || {};
+// Priority จาก Excel เดิม (Critical / High / Normal) → High / Medium / Low
+const mPrio = v => { const x = String(v || '').trim().toLowerCase(); return x === 'critical' ? 'High' : x === 'normal' || !x ? 'Low' : OPT.prio.find(p => p.toLowerCase() === x) || 'Low'; };
+// เลขเครื่องปัจจุบัน (รองรับเลขเดิมก่อนเปลี่ยน · สติกเกอร์ QR เก่า)
+const resolveNo = no => { if (!no) return null; if (D.machines.some(m => m.machine_no === no)) return no; const m = D.machines.find(x => (x.former_nos || []).includes(no)); return m ? m.machine_no : null; };
 const hasShort = () => D.profiles.some(p => 'short_name' in p);
 // ชื่อย่อ (เช่น MM, OH, Nutt) → อีเมล · ใช้จับคู่ตอนนำเข้าแผนเดิม แต่หน้าเว็บแสดงชื่อจริงเสมอ
 // ใส่ได้หลายชื่อ คั่นด้วย , เช่น "TON, Pang"
@@ -448,8 +457,8 @@ function handleCode(text) {
   try { no = new URL(text, location.href).searchParams.get('m'); } catch (e) {}
   if (!no && D.machines.some(m => m.machine_no === String(text).trim())) no = String(text).trim();
   if (!no) return toast('QR นี้ไม่ใช่ของระบบ CAPD');
-  if (!D.machines.some(m => m.machine_no === no)) return toast('ไม่พบเครื่อง ' + no + ' ในระบบ');
-  stopScan(); closeModal(); openScan(no);
+  const cur = resolveNo(no); if (!cur) return toast('ไม่พบเครื่อง ' + no + ' ในระบบ');
+  stopScan(); closeModal(); openScan(cur);
 }
 async function openScanner() {
   modal(`<div class="h-row" style="margin-bottom:12px"><h1 style="font-size:20px">สแกน QR ที่เครื่อง</h1><button class="btn ghost" data-close>ปิด</button></div>
@@ -527,6 +536,63 @@ function weekChart() {
     <div class="legend"><span><i class="c-in"></i>งานเข้า</span><span><i class="c-out"></i>งานปิด</span><span class="sub">สัปดาห์นี้ เข้า ${last.inn} · ปิด ${last.out}</span></div>`;
 }
 
+// เอกสารที่มีวันหมดอายุ
+const validPill = v => { const d = daysLeft(v); return d < 0 ? `<span class="pill s-rej">หมดอายุ ${dmy(v)}</span>` : d <= 30 ? `<span class="pill s-wait">หมดอายุ ${dmy(v)} · อีก ${d} วัน</span>` : `<span class="pill s-confirm">ใช้ได้ถึง ${dmy(v)}</span>`; };
+const canDocWrite = () => is('admin', 'foreman_day', 'manager');
+// สถานะเครื่องตอนนี้ (เกณฑ์เดียวกับหน้าภาพรวม)
+function mState(m) {
+  const open = D.requests.filter(q => q.machine_no === m.machine_no && OPEN(q.status) && !['pmcal', 'purchase'].includes(q.job_type));
+  const down = open.find(q => q.machine_down);
+  if (m.status === 'Inactive') return { k: 'off', t: 'ยกเลิกใช้งาน', d: 'ไม่นับในภาพรวม' };
+  if (down) return { k: 'down', t: 'หยุดซ่อม', d: `${daysSince(down.down_since || down.created_at)} วัน · ${down.hold_reason ? 'พักงาน · ' + down.hold_reason : SL[down.status]}` };
+  if (planList().some(x => x.m.machine_no === m.machine_no && x.kind === 'CAL' && x.days < 0)) return { k: 'cal', t: 'CAL เกินกำหนด', d: 'งดใช้ผลทดสอบจนกว่าจะสอบเทียบ' };
+  if (open.length) return { k: 'issue', t: 'ใช้ได้ มีงานค้าง', d: `แจ้งซ่อมค้าง ${open.length} ใบ` };
+  return { k: 'ok', t: 'พร้อมใช้งาน', d: 'ไม่มีงานซ่อมค้าง' };
+}
+// แถบสรุปบนสุดของหน้าเครื่อง
+function mSummary(m, open, plan, docs) {
+  const st = mState(m), late = open.filter(q => sla(q)?.state === 'late').length;
+  const t = ckOf(m), r = t ? ckToday(m.machine_no) : null;
+  const pk = k => plan.find(x => x.kind === k);
+  const due = x => x ? `<b>${dmy(x.next)}</b><small class="${x.days < 0 ? 'bad-t' : 'sub'}">${x.days < 0 ? 'เกินกำหนด ' + -x.days + ' วัน' : 'อีก ' + x.days + ' วัน'}</small>` : '<b class="sub">ไม่มีแผน</b><small class="sub">ตั้งรอบได้ที่แก้ไขข้อมูลเครื่อง</small>';
+  const cert = docs.filter(d => d.kind === 'Certificate' && d.valid_until).sort((a, b) => a.valid_until < b.valid_until ? 1 : -1)[0];
+  const cell = (attr, label, body, tone = '') => `<button class="ms-c ${tone}" ${attr}><span class="ms-l">${label}</span>${body}</button>`;
+  return `<div class="msum">
+    ${cell('data-goto="mInfo"', 'สถานะตอนนี้', `<b><i class="dot ms-${st.k}"></i>${st.t}</b><small class="sub">${esc(st.d)}</small>`, 'ms-' + st.k + '-c')}
+    ${cell('data-tabgo="mach:open"', 'ใบงานค้าง', `<b>${open.length} ใบ</b><small class="${late ? 'bad-t' : 'sub'}">${late ? 'เกินกำหนด ' + late + ' ใบ' : 'ไม่มีงานเกินกำหนด'}</small>`)}
+    ${cell(t ? 'data-tabgo="mach:ck"' : 'data-goto="mInfo"', 'ตรวจก่อนใช้งานวันนี้', !t ? '<b class="sub">ไม่มีแบบฟอร์ม</b><small class="sub">ผู้ดูแลระบบผูกแบบฟอร์มได้</small>' : r ? (r.ng_count ? `<b class="bad-t">NG ${r.ng_count} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>') + `<small class="sub">${esc(ckWho(r))} · ${hhmm(r.created_at)} น.</small>` : '<b>ยังไม่ตรวจ</b><small class="sub">สแกน QR ที่เครื่องเพื่อตรวจ</small>')}
+    ${cell('data-goto="mInfo"', 'PM ครั้งถัดไป', due(pk('PM')))}
+    ${cell('data-goto="mDocs"', 'CAL / Certificate', pk('CAL') ? due(pk('CAL')) : cert ? `<b>${dmy(cert.valid_until)}</b><small class="sub">ใบ Cert ใช้ได้ถึง</small>` : '<b class="sub">ไม่มีแผน CAL</b><small class="sub">-</small>')}
+  </div>`;
+}
+// ข้อมูลเครื่องทั้งหมด
+function mInfo(m, plan) {
+  const v = x => x == null || x === '' ? '<span class="sub">-</span>' : esc(x);
+  const pl = k => { const x = plan.find(y => y.kind === k); const iv = m[k === 'PM' ? 'pm_interval_month' : 'cal_interval_month'], last = m[k === 'PM' ? 'pm_last_date' : 'cal_last_date'];
+    return iv || last ? `ล่าสุด ${last ? dmy(last) : '-'} · ทุก ${iv || '-'} เดือน${x ? ` · ครบ <b>${dmy(x.next)}</b>` : ''}` : '<span class="sub">ไม่มีแผน</span>'; };
+  const rows = [
+    ['Machine number', `<b class="mono">${esc(m.machine_no)}</b>${(m.former_nos || []).length ? ` <span class="sub">เลขเดิม ${esc(m.former_nos.join(', '))}</span>` : ''}`],
+    ['Machine Name', v(m.machine_name)], ['Machine Type', v(m.machine_type)], ['Model', v(m.model)], ['Serial Number', v(m.serial_number)], ['Location', v(m.location)],
+    ['Status', `<span class="pill ${m.status === 'Active' ? 's-confirm' : m.status === 'Maintenance' ? 's-wait' : 's-done'}">${esc(m.status || '-')}</span>`],
+    ['Priority', m.priority ? `<b class="u-${esc(m.priority)}">${esc(m.priority)}</b>` : v('')], ['Maintenance Type', v(m.maintenance_type)],
+    ['Member ผู้รับผิดชอบ', m.responsibility ? esc(nm(m.responsibility)) : v('')], ['Eng, Foreman', m.eng_foreman ? esc(nm(m.eng_foreman)) : v('')],
+    ['PM', pl('PM')], ['CAL', pl('CAL')],
+    ['แบบฟอร์มตรวจประจำวัน', ckOf(m) ? esc(ckOf(m).name) + (isAdmin() ? ` <button class="lnk" data-cktpl="${esc(ckOf(m).id)}">แก้ไข</button>` : '') : `<span class="sub">ไม่มี</span>${isAdmin() ? ' <button class="lnk" data-nav="checks">ผูกแบบฟอร์ม</button>' : ''}`],
+    ['Vendor', (() => { const vs = [...new Set([m.supplier, ...D.vendors.filter(x => (x.machines || []).includes(m.machine_no)).map(x => x.name)].filter(Boolean))]; return vs.length ? esc(vs.join(', ')) : v(''); })()],
+    m.parent_machine ? ['เป็นอุปกรณ์ของ', `<a href="?m=${encodeURIComponent(m.parent_machine)}" class="folio" data-scan="${esc(m.parent_machine)}">${esc(m.parent_machine)}</a> ${esc(M(m.parent_machine).machine_name || '')}`] : null
+  ].filter(Boolean);
+  return `<section class="box minfo" id="mInfo"><div class="dash-h"><h3>ข้อมูลเครื่อง</h3>${isAdmin() ? `<button class="btn ghost sm" data-medit="${esc(m.machine_no)}">แก้ไขข้อมูลเครื่อง</button>` : ''}</div>
+    <dl class="kv mkv">${rows.map(([k, x]) => `<dt>${k}</dt><dd>${x}</dd>`).join('')}</dl></section>`;
+}
+// เอกสารของเครื่อง แยกตามประเภท · WI และ Certificate แสดงเสมอ
+function mDocs(m, docs) {
+  const w = canDocWrite(), order = ['SOP/WI', 'Certificate', ...OPT.docKind.filter(k => !['SOP/WI', 'Certificate'].includes(k))];
+  const kinds = [...order, ...new Set(docs.map(d => d.kind).filter(k => !order.includes(k)))].filter(k => ['SOP/WI', 'Certificate'].includes(k) || docs.some(d => d.kind === k));
+  const add = k => w ? `<button class="lnk" data-docadd="${esc(m.machine_no)}|${esc(k)}">+ เพิ่ม</button>` : '';
+  return `<section class="box mdocs" id="mDocs"><div class="dash-h"><h3>เอกสารของเครื่อง (${docs.length})</h3>${w ? `<button class="btn ghost sm" data-docadd="${esc(m.machine_no)}|">+ เพิ่มเอกสาร</button>` : ''}</div>
+    <div class="md-grid">${kinds.map(k => { const ds = docs.filter(d => d.kind === k); return `<div class="md-g"><div class="md-h"><b>${esc(k === 'SOP/WI' ? 'WI / SOP' : k)}</b><span class="sub">${ds.length}</span>${add(k)}</div>
+      ${ds.length ? ds.map(d => `<div class="md-d"><a href="#" class="folio" data-doc="${d.id}">${esc(d.title)}</a>${d.restricted ? ' <span class="lock">จำกัดสิทธิ์</span>' : ''}<span class="sub">${fd(d.created_at, false)}</span>${d.valid_until ? validPill(d.valid_until) : ''}${w ? `<button class="lnk" data-docedit="${d.id}">แก้ไข</button>` : ''}</div>`).join('') : `<div class="sub">ยังไม่มี${k === 'Certificate' ? ' · แนบใบ Cert พร้อมวันหมดอายุ' : k === 'SOP/WI' ? ' · แนบ WI วิธีใช้ / วิธีตรวจเครื่อง' : ''}</div>`}</div>`; }).join('')}</div></section>`;
+}
 /* =================== VIEWS =================== */
 const VIEWS = {
   home() {
@@ -731,7 +797,7 @@ const VIEWS = {
     return `<div class="h-row"><h1>คลังเอกสารและความรู้</h1><span class="sub">${D.docs.length} รายการ</span>${canWrite ? '<button class="btn" id="dAdd">+ เพิ่มเอกสาร</button>' : ''}</div>
     <div class="fbar">${kinds.map(k => `<button class="chip ${S.docKind === k ? 'on' : ''}" data-kind="${esc(k)}">${k === 'all' ? 'ทั้งหมด' : esc(k)}</button>`).join('')}<div class="sp"></div><label class="sr" for="dq">ค้นหาเอกสาร</label><input id="dq" class="search" placeholder="ค้นหา รหัสเครื่อง / อาการ" value="${esc(S.docQ)}"></div>
     ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>เอกสาร</th><th>ประเภท</th><th>เครื่องจักร</th><th>อัปเดต</th><th></th></tr></thead><tbody>
-    ${rows.map(d => `<tr><td><span class="folio">${esc(d.title)}</span> ${d.restricted ? '<span class="lock">จำกัดสิทธิ์</span>' : ''}<br><span class="sub">${esc(d.tags)}</span></td><td>${esc(d.kind)}</td><td class="mono">${esc(d.machine_no || '-')}</td><td class="num">${fd(d.created_at, false)}</td><td class="row-actions"><button class="btn ghost sm" data-doc="${d.id}">เปิด</button>${canWrite ? `<button class="btn ghost sm" data-docdel="${d.id}">ลบ</button>` : ''}</td></tr>`).join('')}
+    ${rows.map(d => `<tr><td><span class="folio">${esc(d.title)}</span> ${d.restricted ? '<span class="lock">จำกัดสิทธิ์</span>' : ''}<br><span class="sub">${esc(d.tags)}</span></td><td>${esc(d.kind)}</td><td class="mono">${esc(d.machine_no || '-')}</td><td class="num">${fd(d.created_at, false)}${d.valid_until ? `<br>${validPill(d.valid_until)}` : ''}</td><td class="row-actions"><button class="btn ghost sm" data-doc="${d.id}">เปิด</button>${canWrite ? `<button class="btn ghost sm" data-docedit="${d.id}">แก้ไข</button><button class="btn ghost sm" data-docdel="${d.id}">ลบ</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">ไม่พบเอกสาร</div>'}
     ${hist.length ? `<h3 class="sec">ประวัติการซ่อมที่เกี่ยวข้อง (${hist.length})</h3>${taskTable(hist)}` : ''}`;
   },
@@ -906,17 +972,13 @@ const VIEWS = {
         D.hasMPhotos ? `<label class="mi" for="mpAdd">เพิ่มรูปเครื่อง</label>` : '',
         D.hasParts ? `<button class="mi" data-vlink="${esc(m.machine_no)}">+ Vendor</button>` : '',
         D.hasParts && canCreate() ? `<button class="mi" data-missue="${esc(m.machine_no)}">เบิกอะไหล่ใช้กับเครื่องนี้</button>` : ''])}</div>
-    ${machineGallery(m)}
-    <div class="mcard">${[['Type', m.machine_type], ['Model', m.model], ['Serial', m.serial_number], ['Location', m.location], ['Priority', m.priority], ['Maintenance', m.maintenance_type], ['PM', m.pm_interval_month ? 'ทุก ' + m.pm_interval_month + ' เดือน' : ''], ['CAL', m.cal_interval_month ? 'ทุก ' + m.cal_interval_month + ' เดือน' : '']].filter(x => x[1]).map(([k, v]) => `<div><span>${k}</span>${esc(v)}</div>`).join('')}${m.parent_machine ? `<div><span>เป็นอุปกรณ์ของ</span><a href="?m=${encodeURIComponent(m.parent_machine)}" class="folio" data-scan="${esc(m.parent_machine)}">${esc(m.parent_machine)}</a> ${esc(M(m.parent_machine).machine_name || '')}</div>` : ''}</div>
+    ${mSummary(m, open, plan, docs)}
+    <div class="mtop">${machineGallery(m)}${mInfo(m, plan)}</div>
+    ${mDocs(m, docs)}
     ${ckCard(m)}
     ${machineContacts(m)}
     ${(() => { const ks = kidsOf(m.machine_no); if (!ks.length) return ''; const pl = planList(); return `<h3 class="sec">อุปกรณ์ประกอบ (${ks.length})</h3><div class="tbl-wrap"><table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>สถานะ</th><th>PM / CAL ครบกำหนด</th><th>ใบงานค้าง</th></tr></thead><tbody>${ks.map(k => { const ps = pl.filter(x => x.m.machine_no === k.machine_no), oj = D.requests.filter(q => q.machine_no === k.machine_no && OPEN(q.status)).length; return `<tr><td class="mono"><a href="?m=${encodeURIComponent(k.machine_no)}" class="folio" data-scan="${esc(k.machine_no)}">${esc(k.machine_no)}</a></td><td>${esc(k.machine_name)}<br><span class="sub">${esc(k.model || '')}${k.serial_number ? ' · S/N ' + esc(k.serial_number) : ''}</span></td><td><span class="pill ${k.status === 'Active' ? 's-confirm' : k.status === 'Maintenance' ? 's-wait' : 's-done'}">${esc(k.status)}</span></td><td>${ps.length ? ps.map(x => `${x.kind} ${fd(x.next, false)} ${stp(x.days)}`).join('<br>') : '<span class="sub">ไม่มีแผน</span>'}</td><td class="num">${oj || '-'}</td></tr>`; }).join('')}</tbody></table></div>`; })()}
-    ${tabs('mach', [['open', 'ใบงานค้าง', `${open.length ? open.map(q => `<div class="jcard">
-      <div class="jinfo"><span class="folio">${esc(q.id)}</span> ${pill(q.status)} <span class="u-${esc(q.urgency)}">${esc(q.urgency)}</span>
-        <div>${esc(q.symptom)}</div>
-        <div class="sub">${esc(jobType(q))} · เปิดโดย ${esc(nm(q.reporter))} · ${fd(q.created_at)} · ถัดไป: ${esc(ownerText(q))}</div></div>
-      <div class="btns"><button class="btn ${isMine(q) ? '' : 'ghost'}" data-open="${esc(q.id)}">${isMine(q) ? 'ดำเนินการ' : 'เปิดใบงาน'}</button></div>
-    </div>`).join('') : '<div class="empty">ไม่มีใบงานค้างของเครื่องนี้</div>'}`, open.length],
+    ${tabs('mach', [['open', 'ใบงานค้าง', `${open.length ? `<div class="jobs">${open.map(jobCard).join('')}</div>` : '<div class="empty">ไม่มีใบงานค้างของเครื่องนี้</div>'}`, open.length],
       ['dash', 'ภาพรวม 12 เดือน', `
     <div class="tiles">
       <div class="tile"><b>${r12.length}</b><span>ครั้งที่ซ่อม</span></div>
@@ -930,7 +992,6 @@ const VIEWS = {
       <div class="box"><h3>แผน PM / CAL</h3>${plan.length ? `<dl class="kv">${plan.map(x => `<dt>${x.kind}</dt><dd>ล่าสุด ${fd(x.last)} · ทุก ${x.iv} เดือน<br>ครบกำหนด <b>${fd(x.next)}</b> ${stp(x.days)}${x.job ? ` · <a class="folio" href="#" data-open="${esc(x.job.id)}">${esc(x.job.id)}</a>` : ''}</dd>`).join('')}</dl>` : `<div class="empty">ไม่มีแผน (${esc(m.maintenance_type)})</div>`}
         ${vendorBox(m.machine_no)}
         ${(() => { const ps = D.parts.filter(x => (x.machines || []).includes(m.machine_no)); return `<h3 style="margin-top:14px">อะไหล่ / อุปกรณ์ของเครื่อง (${ps.length})</h3>${D.hasParts ? `<div class="btns" style="margin:6px 0">${canCreate() ? `<button class="btn ghost sm" data-missue="${esc(m.machine_no)}">เบิกใช้กับเครื่องนี้</button>` : ''}<button class="btn ghost sm" data-muse="${esc(m.machine_no)}">ประวัติเบิกใช้</button></div>` : ''}${ps.length ? `<div class="tbl-wrap"><table><thead><tr><th>Part no</th><th>ชื่อ</th><th class="num">คงเหลือ</th><th>ที่เก็บ</th></tr></thead><tbody>${ps.map(x => `<tr><td class="mono">${esc(x.part_no)}</td><td>${esc(x.name)}</td><td class="num"><span class="pill ${x.min_qty != null && Number(x.stock) <= Number(x.min_qty) ? 's-rej' : 's-confirm'}">${qty(x.stock)} ${esc(x.unit)}</span></td><td>${esc(x.location || '-')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="sub">ยังไม่มีอะไหล่ที่ผูกกับเครื่องนี้</div>'}`; })()}
-        <h3 style="margin-top:14px">เอกสารของเครื่อง (${docs.length})</h3>${docs.length ? docs.map(d => `<div><a href="#" class="folio" data-doc="${d.id}">${esc(d.title)}</a> <span class="sub">${esc(d.kind)}</span></div>`).join('') : '<div class="sub">ยังไม่มีเอกสาร</div>'}</div>
     </div>
 `],
       D.hasChecklist && (ckOf(m) || D.ckRuns.some(r => r.machine_no === m.machine_no)) ? ['ck', 'ตรวจประจำวัน', ckHistory(m.machine_no)] : null,
@@ -1711,7 +1772,7 @@ function nextUpCard() {
   const it = nextUp();
   const when = x => x.days < 0 ? `เกิน ${-x.days} วัน` : x.days === 0 ? 'วันนี้' : x.days === 1 ? 'พรุ่งนี้' : `อีก ${x.days} วัน`;
   return `<section class="nextup"><h3>ถัดไป</h3>${it.length ? it.map(x => `<a href="#" class="nu-row ${x.days < 0 ? 'late' : x.days <= 30 ? 'soon' : ''}" ${x.open ? `data-open="${esc(x.open)}"` : `data-scan="${esc(x.scan)}"`}>
-      <span class="nu-d"><b>${Number(x.date.slice(8))} ${TH[Number(x.date.slice(5, 7)) - 1]}</b><small>${when(x)}</small></span>
+      <span class="nu-d"><b>${dmy(x.date)}</b><small>${when(x)}</small></span>
       <span class="nu-t"><b>${esc(x.title)}</b><small>${esc(x.sub)}${x.who ? ' · ' + esc(nm(x.who)) : ''}</small></span></a>`).join('') : '<p class="nu-empty">ไม่มีงานใน 60 วันข้างหน้า</p>'}
     <button class="nu-more" data-nav="cal">ดูปฏิทิน PM / CAL</button></section>`;
 }
@@ -1755,7 +1816,7 @@ function calWeek() {
   const ev = months.flatMap(k => calEvents(Math.floor(k / 12), k % 12));
   const shift = n => { const d = new Date(mon); d.setDate(mon.getDate() + n * 7); return iso(d); };
   const t0 = todayIso(), last = days[6];
-  const range = `${days[0].getDate()} ${TH[days[0].getMonth()]} – ${last.getDate()} ${TH[last.getMonth()]} ${last.getFullYear() + 543}`;
+  const range = `${dmy(days[0])} – ${dmy(last)}`;
   return `<div class="h-row"><h1>แผน PM / CAL</h1>${calToggle()}${calMenu()}</div>
     <div class="cal-nav"><button class="iconbtn ghosty" data-calweek="${shift(-1)}" aria-label="สัปดาห์ก่อน">‹</button><b>${range}</b><button class="iconbtn ghosty" data-calweek="${shift(1)}" aria-label="สัปดาห์ถัดไป">›</button><button class="btn ghost sm" data-calweek="">สัปดาห์นี้</button>
       <span class="cal-leg"><i class="ev-late"></i>เกินกำหนด <i class="ev-t3"></i>≤ 30 วัน <i class="ev-soon"></i>≤ 90 วัน <i class="ev-plan"></i>ตามแผน <i class="ev-done"></i>ทำแล้ว</span></div>
@@ -1798,9 +1859,9 @@ function calMonth() {
       <span class="dots">${es.slice(0, 4).map(e => `<i class="${evCls(e)}"></i>`).join('')}</span></button>`);
   }
   const pick = S.calDay && S.calDay.startsWith(cur) ? ev.filter(e => e.date === S.calDay) : ev;
-  const head = S.calDay && S.calDay.startsWith(cur) ? `วันที่ ${Number(S.calDay.slice(8))} ${TH[mo]} ${y + 543}` : `ทั้งเดือน ${TH[mo]} ${y + 543}`;
+  const head = S.calDay && S.calDay.startsWith(cur) ? `วันที่ ${dmy(S.calDay)}` : `ทั้งเดือน ${TH[mo]} ${y}`;
   return `<div class="h-row"><h1>แผน PM / CAL</h1>${calToggle()}${calMenu()}</div>
-    <div class="cal-nav"><button class="iconbtn ghosty" data-calmonth="${shift(-1)}" aria-label="เดือนก่อน">‹</button><b>${TH[mo]} ${y + 543}</b><button class="iconbtn ghosty" data-calmonth="${shift(1)}" aria-label="เดือนถัดไป">›</button><button class="btn ghost sm" data-calmonth="">เดือนนี้</button>
+    <div class="cal-nav"><button class="iconbtn ghosty" data-calmonth="${shift(-1)}" aria-label="เดือนก่อน">‹</button><b>${TH[mo]} ${y}</b><button class="iconbtn ghosty" data-calmonth="${shift(1)}" aria-label="เดือนถัดไป">›</button><button class="btn ghost sm" data-calmonth="">เดือนนี้</button>
       <span class="cal-leg"><i class="ev-late"></i>เกินกำหนด <i class="ev-t3"></i>≤ 30 วัน <i class="ev-soon"></i>≤ 90 วัน <i class="ev-plan"></i>ตามแผน <i class="ev-done"></i>ทำแล้ว</span></div>
     <div class="cal" role="grid">${['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map(d => `<div class="cdh">${d}</div>`).join('')}${cells.join('')}</div>
     <h3 class="sec">${head} (${pick.length})</h3>
@@ -2005,7 +2066,7 @@ async function afterLogin() {
   }
   if (no) {
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
-    if (D.machines.some(m => m.machine_no === no)) { S.scanNo = no; S.view = 'scan'; } else toast('ไม่พบเครื่อง ' + no + ' ในระบบ');
+    if (resolveNo(no)) { S.scanNo = resolveNo(no); S.view = 'scan'; } else toast('ไม่พบเครื่อง ' + no + ' ในระบบ');
   }
   render(); subscribe();
 }
@@ -2402,7 +2463,6 @@ function pmAutoToggle() {
 }
 
 /* ---------- PM / CAL Tag: สติกเกอร์ 7 × 4 ซม. ---------- */
-const dmy = d => d ? `${String(d).slice(8, 10)}/${String(d).slice(5, 7)}/${String(d).slice(0, 4)}` : '';
 const TAG_DOC = { PM: '', CAL: 'CP-F-064' };
 const calRanges = () => { try { return JSON.parse(localStorage.getItem('capd-cal-range') || '{}'); } catch (e) { return {}; } };
 // ค่าเริ่มต้นของ Tag จากข้อมูลเครื่อง + ใบงาน PM/CAL ที่ปิดล่าสุด (แก้ได้ก่อนพิมพ์)
@@ -2463,7 +2523,7 @@ const tagsFor = m => [['PM', m.pm_interval_month], ['CAL', m.cal_interval_month]
 /* ---------- machines: form + import ---------- */
 const MF = [
   ['machine_no', 'Machine number *', 'text'], ['machine_name', 'Machine Name *', 'text'], ['model', 'Model', 'text'], ['serial_number', 'Serial Number', 'text'],
-  ['machine_type', 'Machine Type', OPT.type], ['location', 'Location', OPT.loc], ['status', 'Status', OPT.mstatus], ['priority', 'Priority', OPT.mprio],
+  ['machine_type', 'Machine Type', OPT.type], ['location', 'Location', OPT.loc], ['status', 'Status', OPT.mstatus], ['priority', 'Priority', OPT.prio],
   ['maintenance_type', 'Maintenance Type', OPT.mtype], ['responsibility', 'Member ผู้รับผิดชอบ (อีเมล)', 'email'], ['eng_foreman', 'Eng, Foreman (อีเมล · ว่าง = ตามประเภทเครื่อง)', 'email'],
   ['supplier', 'Vendor', 'text'], ['contact_person', 'Contact Person', 'text'], ['phone', 'เบอร์โทรศัพท์', 'text'], ['email', 'E-mail Vendor', 'text'], ['other_contact', 'Line / ช่องทางอื่น', 'text'],
   ['pm_last_date', 'PM ล่าสุด', 'date'], ['pm_interval_month', 'PM Interval (เดือน)', OPT.interval], ['cal_last_date', 'CAL ล่าสุด', 'date'], ['cal_interval_month', 'CAL Interval (เดือน)', OPT.interval],
@@ -2471,12 +2531,12 @@ const MF = [
 ];
 const mfFields = () => MF.filter(([k]) => k !== 'parent_machine' || D.hasParts);
 function machineForm(no) {
-  const m = no ? M(no) : { status: 'Active', priority: 'Normal', maintenance_type: 'No Plan' };
+  const m = no ? M(no) : { status: 'Active', priority: 'Low', maintenance_type: 'No Plan' };
   const field = ([k, l, t]) => `<div class="field"><label for="mf-${k}">${l}</label>${t === 'parent'
     ? `<select id="mf-${k}" class="inp"><option value="">— ไม่ใช่ (เป็นเครื่องหลัก) —</option>${D.machines.filter(x => x.machine_no !== no && !x.parent_machine).map(x => `<option value="${esc(x.machine_no)}" ${m.parent_machine === x.machine_no ? 'selected' : ''}>${esc(x.machine_no)} · ${esc(x.machine_name)}</option>`).join('')}</select>`
     : Array.isArray(t)
     ? `<select id="mf-${k}" class="inp"><option value=""></option>${opts(t, m[k])}</select>`
-    : `<input id="mf-${k}" class="inp" type="${t}" value="${esc(m[k] ?? '')}" ${k === 'machine_no' && no ? 'readonly' : ''}>`}</div>`;
+    : `<input id="mf-${k}" class="inp" type="${t}" value="${esc(m[k] ?? '')}" ${k === 'machine_no' ? 'maxlength="40"' : ''}>`}${k === 'machine_no' && no ? '<small class="sub">เปลี่ยนเลขได้ ใบงาน เอกสาร รูป ผลตรวจ อะไหล่ จะย้ายตามเลขใหม่ · สติกเกอร์ QR เดิมยังสแกนเจอ</small>' : ''}</div>`;
   modal(`<h2>${no ? 'แก้ไขเครื่อง ' + esc(no) : 'เพิ่มเครื่องจักร'}</h2><form id="fMachine" class="form">${mfFields().map(field).join('')}
     <div class="full btns"><button class="btn" type="submit">บันทึก</button><button class="btn ghost" type="button" data-close>ยกเลิก</button>${no ? '<button class="btn bad" type="button" id="mDel">ลบเครื่อง</button>' : ''}</div></form>`);
   $('#fMachine').onsubmit = async e => {
@@ -2484,8 +2544,15 @@ function machineForm(no) {
     const row = {}; mfFields().forEach(([k]) => { const val = $('#mf-' + k).value.trim(); row[k] = val === '' ? null : val; });
     if (row.parent_machine && kidsOf(row.machine_no).length) return toast('เครื่องนี้มีอุปกรณ์ประกอบอยู่แล้ว จึงเป็นอุปกรณ์ของเครื่องอื่นไม่ได้');
     if (!row.machine_no || !row.machine_name) return toast('กรอก Machine number และ Machine Name');
+    if (no && row.machine_no !== no) {
+      const b = $('#fMachine [type=submit]');
+      if (D.machines.some(x => x.machine_no === row.machine_no)) return toast('มีเครื่อง ' + row.machine_no + ' อยู่แล้ว');
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = `ยืนยันเปลี่ยนเลข ${no} → ${row.machine_no}`; return; }
+      const r = await sb.rpc('rename_machine', { p_old: no, p_new: row.machine_no }); if (r.error) return fail(r.error);
+      if (S.scanNo === no) S.scanNo = row.machine_no;
+    }
     ['pm_interval_month', 'cal_interval_month'].forEach(k => row[k] = row[k] ? parseInt(row[k]) : null);
-    row.status ||= 'Active'; row.priority ||= 'Normal'; row.maintenance_type ||= 'No Plan'; row.updated_at = new Date().toISOString();
+    row.status ||= 'Active'; row.priority ||= 'Low'; row.maintenance_type ||= 'No Plan'; row.updated_at = new Date().toISOString();
     if (!row.eng_foreman) row.eng_foreman = fdOfType(row.machine_type === 'เครื่องทดสอบ' ? 'เครื่องทดสอบ' : 'เครื่องจักร');
     const { error } = await sb.from('machines').upsert(row);
     if (error) return fail(error);
@@ -2704,7 +2771,7 @@ function planReview(P, fileName) {
           pm_interval_month: pm?.iv || old?.pm_interval_month || null, pm_last_date: later(old?.pm_last_date, pm?.iv ? pm.last : null),
           cal_interval_month: cal?.iv || old?.cal_interval_month || null, cal_last_date: later(old?.cal_last_date, cal?.iv ? cal.last : null) };
         // คอลัมน์ Eng,Foreman ในไฟล์เดิมไม่นำเข้า · เครื่องใหม่ใช้ Foreman Day ตามประเภทเครื่อง
-        if (!old) Object.assign(row, { machine_type: type, location: loc, priority: 'Normal', eng_foreman: fdOfType(type === 'เครื่องทดสอบ' ? 'เครื่องทดสอบ' : 'เครื่องจักร') });
+        if (!old) Object.assign(row, { machine_type: type, location: loc, priority: 'Low', eng_foreman: fdOfType(type === 'เครื่องทดสอบ' ? 'เครื่องทดสอบ' : 'เครื่องจักร') });
         return row;
       });
       const groups = {}; rows.forEach(r => { const k = Object.keys(r).sort().join(','); (groups[k] ||= []).push(r); });
@@ -2856,7 +2923,7 @@ async function importExcel(file) {
       const row = {
         machine_no: String(g(r, 'machine number')).trim(), machine_name: String(g(r, 'machine name') || g(r, 'machine number')),
         model: g(r, 'model'), serial_number: g(r, 'serial number') && String(g(r, 'serial number')), machine_type: type, location: g(r, 'location'),
-        status: g(r, 'staus', 'status') || 'Active', priority: g(r, 'priority') || 'Normal', maintenance_type: g(r, 'maintenance type') || 'No Plan',
+        status: g(r, 'staus', 'status') || 'Active', priority: mPrio(g(r, 'priority')), maintenance_type: g(r, 'maintenance type') || 'No Plan',
         responsibility: g(r, 'responsibility') && String(g(r, 'responsibility')).toLowerCase(), eng_foreman: domainOk(eng.trim()) ? eng.trim().toLowerCase() : engOf(type),
         supplier: g(r, 'vendor', 'supplier'), contact_person: g(r, 'contact person'), phone: g(r, 'เบอร์โทรศัพท์') && String(g(r, 'เบอร์โทรศัพท์')), email: g(r, 'e-mail'), other_contact: g(r, 'line/ช่องทางอื่น'),
         updated_at: new Date().toISOString()
@@ -2918,18 +2985,29 @@ async function importExcel(file) {
 }
 
 /* ---------- documents ---------- */
-function docForm() {
-  modal(`<h2>เพิ่มเอกสาร</h2><form id="fDoc" class="form">
-    <div class="field full"><label for="dTitle">ชื่อเอกสาร *</label><input id="dTitle" class="inp" required></div>
-    <div class="field"><label for="dKind">ประเภท</label><select id="dKind" class="inp">${opts(OPT.docKind)}</select></div>
+// เพิ่มเอกสาร (pre = { machine, kind }) หรือแก้ข้อมูลเอกสาร (pre = { doc })
+function docForm(pre = {}) {
+  const d0 = pre.doc;
+  modal(`<h2>${d0 ? 'แก้ไขเอกสาร' : 'เพิ่มเอกสาร'}</h2><form id="fDoc" class="form">
+    <div class="field full"><label for="dTitle">ชื่อเอกสาร *</label><input id="dTitle" class="inp" required value="${esc(d0?.title || '')}"></div>
+    <div class="field"><label for="dKind">ประเภท</label><select id="dKind" class="inp">${opts(OPT.docKind, d0?.kind || pre.kind || OPT.docKind[0])}</select></div>
+    <div class="field"><label for="dValid">ใช้ได้ถึง (ถ้ามี เช่น ใบ Certificate)</label><input id="dValid" class="inp" type="date" value="${esc(d0?.valid_until || '')}"></div>
     <div class="field"><label for="dMachine">เครื่องจักร</label><select id="dMachine" class="inp"><option value="">— ไม่ระบุ —</option>${D.machines.map(m => `<option value="${esc(m.machine_no)}">${esc(m.machine_no)} · ${esc(m.machine_name)}</option>`).join('')}</select></div>
-    <div class="field full"><label for="dTags">คำค้น (คั่นด้วยช่องว่าง)</label><input id="dTags" class="inp"></div>
-    <div class="field"><label for="dFile">ไฟล์</label><input id="dFile" type="file" class="inp"></div>
+    <div class="field full"><label for="dTags">คำค้น (คั่นด้วยช่องว่าง)</label><input id="dTags" class="inp" value="${esc(d0?.tags || '')}"></div>
+    ${d0 ? `<p class="sub full" style="margin:0">ไฟล์ / ลิงก์เดิมคงไว้ · ถ้าจะเปลี่ยนไฟล์ ให้เพิ่มเอกสารใหม่แล้วลบอันเดิม</p>` : `<div class="field"><label for="dFile">ไฟล์</label><input id="dFile" type="file" class="inp"></div>
     <div class="field"><label for="dUrl">หรือ ลิงก์ (SharePoint / OneDrive)</label><input id="dUrl" class="inp" type="url" placeholder="https://"></div>
-    <div class="field full"><label><input type="checkbox" id="dLock"> จำกัดสิทธิ์</label></div>
+    <div class="field full"><label><input type="checkbox" id="dLock"> จำกัดสิทธิ์</label></div>`}
     <div class="full btns"><button class="btn" type="submit" id="dSave">บันทึก</button><button class="btn ghost" type="button" data-close>ยกเลิก</button></div></form>`);
+  const mSel = pre.machine || d0?.machine_no; if (mSel) $('#dMachine').value = mSel;
   $('#fDoc').onsubmit = async e => {
     e.preventDefault();
+    const vu = $('#dValid').value || null;
+    if (d0) {
+      const patch = { title: $('#dTitle').value.trim(), kind: $('#dKind').value, machine_no: $('#dMachine').value || null, tags: $('#dTags').value.trim() };
+      if (vu || d0.valid_until) patch.valid_until = vu;
+      const { error } = await sb.from('documents').update(patch).eq('id', d0.id); if (error) return fail(error);
+      closeModal(); toast('บันทึกแล้ว'); return reload();
+    }
     const f = $('#dFile').files[0], url = $('#dUrl').value.trim(), lock = $('#dLock').checked;
     if (!f && !url) return toast('แนบไฟล์หรือใส่ลิงก์');
     $('#dSave').disabled = true;
@@ -2939,7 +3017,7 @@ function docForm() {
       const { error } = await sb.storage.from('documents').upload(file_path, f);
       if (error) { $('#dSave').disabled = false; return fail(error); }
     }
-    const { error } = await sb.from('documents').insert({ title: $('#dTitle').value.trim(), kind: $('#dKind').value, machine_no: $('#dMachine').value || null, tags: $('#dTags').value.trim(), restricted: lock, file_path, url: url || null, uploaded_by: S.me.email });
+    const { error } = await sb.from('documents').insert({ ...(vu ? { valid_until: vu } : {}), title: $('#dTitle').value.trim(), kind: $('#dKind').value, machine_no: $('#dMachine').value || null, tags: $('#dTags').value.trim(), restricted: lock, file_path, url: url || null, uploaded_by: S.me.email });
     if (error) { $('#dSave').disabled = false; return fail(error); }
     closeModal(); toast('เพิ่มเอกสารแล้ว'); reload();
   };
@@ -3218,7 +3296,11 @@ function bind() {
   $$('[data-pmopen]').forEach(b => b.onclick = () => { const [no, kind] = b.dataset.pmopen.split('|'); b.disabled = true; openPmJob(no, kind); });
   $('#mAdd') && ($('#mAdd').onclick = () => machineForm(null));
   $('#mImport') && ($('#mImport').onchange = e => { const f = e.target.files[0]; if (f) importExcel(f); e.target.value = ''; });
-  $('#dAdd') && ($('#dAdd').onclick = docForm);
+  $('#dAdd') && ($('#dAdd').onclick = () => docForm());
+  $$('[data-docadd]').forEach(b => b.onclick = () => { const [machine, kind] = b.dataset.docadd.split('|'); docForm({ machine, kind }); });
+  $$('[data-docedit]').forEach(b => b.onclick = () => { const d = D.docs.find(x => String(x.id) === b.dataset.docedit); if (d) docForm({ doc: d }); });
+  $$('[data-tabgo]').forEach(b => b.onclick = () => { const t = document.querySelector(`[data-tabbtn="${b.dataset.tabgo}"]`); if (t) { t.click(); t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+  $$('[data-goto]').forEach(b => b.onclick = () => document.getElementById(b.dataset.goto)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   $$('input[name=rtMode]').forEach(r => r.onchange = () => { const self = document.querySelector('input[name=rtMode]:checked').value === 'self'; $('#rtSelf').hidden = !self; $('#rtResubmit').hidden = self; });
 
   const ms = $('#nMachine');
