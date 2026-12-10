@@ -787,7 +787,8 @@ details.more .mi.bad-t{color:var(--bad)}
 .ckt-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:1px dashed var(--line)}
 .ckt-n{width:22px;font-weight:700;color:var(--muted)}
 .ckt-t{flex:1 1 260px;min-width:0}
-.ckt-k{width:120px}.ckt-u{width:80px}.ckt-min,.ckt-max{width:90px}
+.ckt-k{width:120px}.ckt-f{width:140px}.ckt-u{width:80px}.ckt-min,.ckt-max{width:90px}
+.ck-f{display:inline-block;font-size:11.5px;font-weight:700;color:var(--info);background:var(--info-bg);border-radius:999px;padding:1px 8px;margin-left:4px;vertical-align:1px;white-space:nowrap}
 .ckt-btns{display:flex;gap:2px}
 .ckt-ms{max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px 10px;display:flex;flex-direction:column;gap:4px;margin-top:6px;font-size:14px}
 .ck-scan{display:flex;align-items:center;gap:16px;width:100%;border:0;border-radius:16px;background:var(--p);color:#fff;padding:20px 22px;cursor:pointer;text-align:left;font:inherit;margin:6px 0 4px}

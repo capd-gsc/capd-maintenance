@@ -175,6 +175,20 @@ create policy ck_key_read on public.machine_check_keys for select to authenticat
 revoke all on public.machine_check_keys from anon, authenticated;
 grant select on public.machine_check_keys to authenticated;
 
+-- หัวข้อที่ตั้งความถี่ไว้ ("f":"w" สัปดาห์ละครั้ง · "f":"m" เดือนละครั้ง) ต้องตรวจในรอบนี้ไหม
+-- = ยังไม่มีผลตรวจของหัวข้อนี้ที่เครื่องนี้ ตั้งแต่วันจันทร์ / วันที่ 1 ของรอบนี้ (เวลาไทย)
+create or replace function public.ck_due(p_machine text, p_item jsonb) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare d date := (now() at time zone 'Asia/Bangkok')::date; f text := coalesce(p_item->>'f', '');
+begin
+  if f not in ('w', 'm') then return true; end if;
+  return not exists (select 1 from public.checklist_runs
+    where machine_no = p_machine and run_date >= (case f when 'm' then date_trunc('month', d) else date_trunc('week', d) end)::date
+      and results @> jsonb_build_array(jsonb_build_object('t', p_item->>'t')));
+end $$;
+revoke execute on function public.ck_due(text, jsonb) from public, anon;
+grant execute on function public.ck_due(text, jsonb) to authenticated;
+
 -- แบบฟอร์มของเครื่องจาก QR (ไม่เปิดเผยอีเมลหรือข้อมูลอื่น)
 create or replace function public.qr_check_form(p_key text) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
@@ -188,7 +202,8 @@ begin
     from public.checklist_runs c left join public.app_users u on u.email = c.actor
    where c.machine_no = m.machine_no and c.run_date = (now() at time zone 'Asia/Bangkok')::date;
   return jsonb_build_object('machine_no', m.machine_no, 'machine_name', m.machine_name, 'location', m.location,
-    'template', case when t.id is null then null else jsonb_build_object('name', t.name, 'items', t.items) end,
+    'template', case when t.id is null then null else jsonb_build_object('name', t.name, 'items',
+      (select coalesce(jsonb_agg(e || jsonb_build_object('due', public.ck_due(m.machine_no, e)) order by o), '[]'::jsonb) from jsonb_array_elements(t.items) with ordinality x(e, o))) end,
     'done', case when r.created_at is null then null else jsonb_build_object('by', r.who, 'at', r.created_at, 'ng', r.ng_count) end);
 end $$;
 
@@ -206,6 +221,7 @@ begin
   if jsonb_typeof(p_answers) is distinct from 'array' or jsonb_array_length(p_answers) <> n then raise exception 'ผลตรวจไม่ครบทุกข้อ'; end if;
   for i in 0 .. n - 1 loop
     it := t.items -> i; a := p_answers -> i;
+    if not public.ck_due(m.machine_no, it) then continue; end if;   -- หัวข้อสัปดาห์ละ / เดือนละครั้งที่ตรวจไปแล้วในรอบนี้
     if it->>'k' = 'num' then
       begin v := (a->>'v')::numeric; exception when others then v := null; end;
       if v is null then raise exception 'ข้อ % ต้องกรอกค่าที่วัดได้', i + 1; end if;
@@ -216,9 +232,11 @@ begin
       ok := (a->>'ok')::boolean;
       e := jsonb_build_object('t', it->>'t', 'k', 'ok', 'ok', ok);
     end if;
+    if it->>'f' in ('w', 'm') then e := e || jsonb_build_object('f', it->>'f'); end if;
     if not ok then e := e || jsonb_build_object('note', nullif(left(btrim(coalesce(a->>'note', '')), 200), '')); end if;
     res := res || jsonb_build_array(e);
   end loop;
+  if jsonb_array_length(res) = 0 then raise exception 'รอบนี้ตรวจครบทุกหัวข้อแล้ว'; end if;
   perform set_config('capd.qr_check', m.machine_no, true);
   insert into public.checklist_runs(machine_no, template_id, template_name, results, note, checker_name)
   values (m.machine_no, t.id, t.name, res, nullif(left(btrim(coalesce(p_note, '')), 500), ''), nm) returning ng_count into n;

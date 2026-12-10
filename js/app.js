@@ -2101,6 +2101,10 @@ const isOp = () => role() === 'operator';
 const ckTpl = id => (D.ckTpl || []).find(t => t.id === id);
 const ckOf = m => m && m.checklist_template ? ckTpl(m.checklist_template) : null;
 const ckMachines = () => D.machines.filter(m => m.status !== 'Inactive' && ckOf(m));
+// ความถี่ของหัวข้อ: (ไม่ระบุ) ทุกครั้ง · w สัปดาห์ละครั้ง · m เดือนละครั้ง
+const CKF = { w: 'สัปดาห์ละครั้ง', m: 'เดือนละครั้ง' };
+const ckPeriod = f => { const d = new Date(todayIso() + 'T00:00:00'); if (f === 'm') d.setDate(1); else d.setDate(d.getDate() - (d.getDay() + 6) % 7); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const ckDue = (no, it) => !CKF[it.f] || !(D.ckRuns || []).some(r => r.machine_no === no && r.run_date >= ckPeriod(it.f) && (r.results || []).some(x => x.t === it.t));
 const ckToday = no => (D.ckRuns || []).find(r => r.machine_no === no && r.run_date === todayIso());
 const ckNgToday = () => ckMachines().filter(m => ckToday(m.machine_no)?.ng_count).length;
 const hhmm = v => { const d = new Date(v); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -2124,7 +2128,7 @@ function ckHistory(no) {
   return `<div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>ผล</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${rs.map(r => `<tr><td class="num">${dmy(r.run_date)} · ${hhmm(r.created_at)}</td><td>${r.ng_count ? `<span class="pill s-rej">NG ${r.ng_count} ข้อ</span>` : '<span class="pill s-confirm">ปกติ</span>'}</td><td>${esc(ckWho(r))}</td><td><button class="btn ghost sm" data-ckview="${r.id}">ดู</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 function ckItems(items) {
-  return `<ol class="ck-list">${items.map((it, i) => `<li class="ck-it" data-i="${i}"><div class="ck-q">${esc(it.t)}${it.k === 'num' && (it.min != null || it.max != null) ? `<span class="sub"> · เกณฑ์ ${it.min ?? '…'} – ${it.max ?? '…'} ${esc(it.u || '')}</span>` : ''}</div>
+  return `<ol class="ck-list">${items.map((it, i) => `<li class="ck-it" data-i="${i}"><div class="ck-q">${esc(it.t)}${it.k === 'num' && (it.min != null || it.max != null) ? `<span class="sub"> · เกณฑ์ ${it.min ?? '…'} – ${it.max ?? '…'} ${esc(it.u || '')}</span>` : ''}${CKF[it.f] ? ` <span class="ck-f">${CKF[it.f]}</span>` : ''}</div>
       <div class="ck-a">${it.k === 'num' ? `<label class="sr" for="ckv${i}">ค่าที่วัดได้</label><input id="ckv${i}" class="inp ck-v" type="number" step="any" inputmode="decimal" placeholder="ค่า"><span class="ck-u">${esc(it.u || '')}</span><span class="ck-auto" id="cka${i}"></span>`
         : `<div class="ck-seg" role="radiogroup" aria-label="ผลข้อ ${i + 1}"><label class="okb"><input type="radio" name="ck${i}" value="1"><span>OK</span></label><label class="ngb"><input type="radio" name="ck${i}" value="0"><span>NG</span></label></div>`}</div>
       <label class="sr" for="ckn${i}">อาการที่พบ</label><input class="inp ck-note" id="ckn${i}" placeholder="อาการที่พบ (ข้อนี้ NG)" hidden></li>`).join('')}</ol>`;
@@ -2163,8 +2167,9 @@ async function qcPage() {
     ${d.ng ? '<p class="qc-warn">แจ้งหัวหน้างานทันที และอย่าเดินเครื่องจนกว่าจะได้รับอนุญาต · ผลตรวจขึ้นในระบบให้ Foreman Shift แจ้งซ่อมต่อแล้ว</p>' : '<p class="sub">ใช้งานเครื่องได้ตามปกติ</p>'}</div>`;
   if (f.done) return shell(doneBox(f.done));
   if (!f.template) return shell(`<div class="qc-card">${head}<div class="empty">เครื่องนี้ยังไม่มีแบบฟอร์มตรวจประจำวัน</div></div>`);
-  const items = f.template.items || []; let nm0 = ''; try { nm0 = localStorage.getItem(QC_NAME) || ''; } catch (e) {}
-  shell(`<div class="qc-card">${head}<span class="sub">แบบฟอร์ม ${esc(f.template.name)} · ${items.length} ข้อ</span></div>
+  const all = f.template.items || [], items = all.filter(it => it.due !== false); let nm0 = '';
+  if (!items.length) return shell(`<div class="qc-card">${head}<div class="empty">รอบนี้ตรวจครบทุกหัวข้อแล้ว</div></div>`); try { nm0 = localStorage.getItem(QC_NAME) || ''; } catch (e) {}
+  shell(`<div class="qc-card">${head}<span class="sub">แบบฟอร์ม ${esc(f.template.name)} · ${items.length} ข้อ${all.length > items.length ? ` (อีก ${all.length - items.length} ข้อ ตรวจแล้วในรอบสัปดาห์ / เดือนนี้)` : ''}</span></div>
     <div class="qc-card"><div class="field"><label for="qcName">ชื่อผู้ตรวจ <span class="req">*</span></label><input id="qcName" class="inp" maxlength="60" autocomplete="name" placeholder="ชื่อ-นามสกุล หรือชื่อเล่น" value="${esc(nm0)}" data-ckupd></div></div>
     <div class="qc-card">${items.some(i => i.k !== 'num') ? '<button class="btn ghost sm" id="ckAllOk">ข้อที่ยังไม่เลือก → OK ทั้งหมด</button>' : ''}${ckItems(items)}
     <div class="field"><label for="ckNote">หมายเหตุ (ถ้ามี)</label><textarea id="ckNote" class="inp" rows="2"></textarea></div></div>
@@ -2175,7 +2180,8 @@ async function qcPage() {
     const go = $('#ckGo'); go.disabled = true;
     try {
       const r = st(), name = $('#qcName').value.trim();
-      const answers = items.map((it, i) => Object.assign(it.k === 'num' ? { v: r[i].v } : { ok: r[i].ok }, r[i].ok ? {} : { note: $('#ckn' + i).value.trim() || null }));
+      const vis = items.map((it, i) => Object.assign(it.k === 'num' ? { v: r[i].v } : { ok: r[i].ok }, r[i].ok ? {} : { note: $('#ckn' + i).value.trim() || null }));
+      let j = 0; const answers = all.map(it => it.due === false ? null : vis[j++]);
       const { data, error } = await sb.rpc('qr_check_submit', { p_key: QC_KEY, p_name: name, p_answers: answers, p_note: $('#ckNote').value.trim() || null });
       if (error) throw error;
       try { localStorage.setItem(QC_NAME, name); } catch (e) {}
@@ -2187,9 +2193,10 @@ function ckForm(no) {
   const m = M(no), t = ckOf(m);
   if (!t) return toast('เครื่องนี้ยังไม่ได้ผูกแบบฟอร์มตรวจ');
   if (ckToday(no)) return ckView(ckToday(no).id);
-  const items = t.items || [];
+  const items = (t.items || []).filter(it => ckDue(no, it)), skipped = (t.items || []).length - items.length;
+  if (!items.length) return toast('รอบนี้ตรวจครบทุกหัวข้อแล้ว');
   modal(`<div class="h-row" style="margin:0 0 4px"><h2 style="margin:0;flex:1">ตรวจก่อนใช้งาน · ${esc(no)}</h2><button class="btn ghost" data-close>ปิด</button></div>
-    <p class="sub" style="margin-top:0">${esc(m.machine_name || '')} · ${esc(t.name)} · ${dmy(todayIso())} · ผู้ตรวจ ${esc(nm(S.me.email))}</p>
+    <p class="sub" style="margin-top:0">${esc(m.machine_name || '')} · ${esc(t.name)} · ${dmy(todayIso())} · ผู้ตรวจ ${esc(nm(S.me.email))}${skipped ? ` · อีก ${skipped} ข้อ ตรวจแล้วในรอบสัปดาห์ / เดือนนี้` : ''}</p>
     ${items.some(i => i.k !== 'num') ? '<button class="btn ghost sm" id="ckAllOk">ข้อที่ยังไม่เลือก → OK ทั้งหมด</button>' : ''}
     ${ckItems(items)}
     <div class="field"><label for="ckNote">หมายเหตุ (ถ้ามี)</label><textarea id="ckNote" class="inp" rows="2"></textarea></div>
@@ -2201,7 +2208,7 @@ function ckForm(no) {
     try {
       const r = st(), files = [...($('#ckPh').files || [])].filter(f => /^image\//.test(f.type)).slice(0, 3);
       const up = files.length ? await uploadFiles(`checklists/${no}/${todayIso()}`, 'ck', files) : [];
-      const results = items.map((it, i) => Object.assign({ t: it.t, k: it.k === 'num' ? 'num' : 'ok', ok: r[i].ok }, it.k === 'num' ? { v: r[i].v, u: it.u || '', min: it.min ?? null, max: it.max ?? null } : {}, r[i].ok ? {} : { note: $('#ckn' + i).value.trim() || null }));
+      const results = items.map((it, i) => Object.assign({ t: it.t, k: it.k === 'num' ? 'num' : 'ok', ok: r[i].ok }, it.k === 'num' ? { v: r[i].v, u: it.u || '', min: it.min ?? null, max: it.max ?? null } : {}, CKF[it.f] ? { f: it.f } : {}, r[i].ok ? {} : { note: $('#ckn' + i).value.trim() || null }));
       const { error } = await sb.from('checklist_runs').insert({ machine_no: no, template_id: t.id, template_name: t.name, results, note: $('#ckNote').value.trim() || null, photos: up.map(u => u.path) });
       if (error) throw error;
       const ng = results.filter(x => !x.ok).length;
@@ -2259,15 +2266,16 @@ async function ckExport(back) {
 }
 function ckTplEdit(id) {
   const t = id ? ckTpl(id) : { id: '', name: '', items: [{ t: '', k: 'ok' }] }; if (!t) return;
-  if (!isAdmin()) return modal(`<div class="h-row" style="margin:0 0 4px"><h2 style="margin:0;flex:1">${esc(t.name)}</h2><button class="btn ghost" data-close>ปิด</button></div><ol class="ck-list ro">${t.items.map(i => `<li class="ck-it"><div class="ck-q">${esc(i.t)}</div><div class="ck-a sub">${i.k === 'num' ? `${i.min ?? '…'} – ${i.max ?? '…'} ${esc(i.u || '')}` : 'OK / NG'}</div></li>`).join('')}</ol>`, 'wide');
+  if (!isAdmin()) return modal(`<div class="h-row" style="margin:0 0 4px"><h2 style="margin:0;flex:1">${esc(t.name)}</h2><button class="btn ghost" data-close>ปิด</button></div><ol class="ck-list ro">${t.items.map(i => `<li class="ck-it"><div class="ck-q">${esc(i.t)}</div><div class="ck-a sub">${i.k === 'num' ? `${i.min ?? '…'} – ${i.max ?? '…'} ${esc(i.u || '')}` : 'OK / NG'}${CKF[i.f] ? ' · ' + CKF[i.f] : ''}</div></li>`).join('')}</ol>`, 'wide');
   const items = JSON.parse(JSON.stringify(t.items || []));
   const row = (it, i) => `<div class="ckt-row"><span class="ckt-n">${i + 1}</span><input class="inp ckt-t" data-i="${i}" value="${esc(it.t)}" placeholder="หัวข้อที่ตรวจ" aria-label="หัวข้อที่ ${i + 1}">
     <select class="inp ckt-k" data-i="${i}" aria-label="ชนิดคำตอบข้อ ${i + 1}"><option value="ok" ${it.k !== 'num' ? 'selected' : ''}>OK / NG</option><option value="num" ${it.k === 'num' ? 'selected' : ''}>ตัวเลข</option></select>
+    <select class="inp ckt-f" data-i="${i}" aria-label="ความถี่ข้อ ${i + 1}"><option value="">ทุกครั้ง</option><option value="w" ${it.f === 'w' ? 'selected' : ''}>สัปดาห์ละครั้ง</option><option value="m" ${it.f === 'm' ? 'selected' : ''}>เดือนละครั้ง</option></select>
     ${it.k === 'num' ? `<input class="inp ckt-u" data-i="${i}" value="${esc(it.u || '')}" placeholder="หน่วย" aria-label="หน่วย"><input class="inp ckt-min" data-i="${i}" type="number" step="any" value="${it.min ?? ''}" placeholder="ต่ำสุด" aria-label="ค่าต่ำสุด"><input class="inp ckt-max" data-i="${i}" type="number" step="any" value="${it.max ?? ''}" placeholder="สูงสุด" aria-label="ค่าสูงสุด">` : ''}
     <span class="ckt-btns"><button class="iconbtn ghosty" data-cku="${i}" aria-label="เลื่อนขึ้น">↑</button><button class="iconbtn ghosty" data-ckd="${i}" aria-label="เลื่อนลง">↓</button><button class="iconbtn ghosty bad-t" data-ckr="${i}" aria-label="ลบข้อนี้">×</button></span></div>`;
   modal(`<div class="h-row" style="margin:0 0 4px"><h2 style="margin:0;flex:1">${id ? 'แก้ไขแบบฟอร์มตรวจ' : 'แบบฟอร์มตรวจใหม่'}</h2><button class="btn ghost" data-close>ยกเลิก</button></div>
     <div class="field"><label for="cktName">ชื่อแบบฟอร์ม</label><input id="cktName" class="inp" value="${esc(t.name)}" placeholder="เช่น เครื่องจักรผลิต"></div>
-    <h3 class="sec">หัวข้อที่ตรวจ</h3><p class="sub" style="margin-top:0">ตัวเลข: ใส่ค่าต่ำสุด / สูงสุด ถ้าวัดได้นอกช่วงนี้ ระบบบันทึกเป็น NG ให้เอง</p>
+    <h3 class="sec">หัวข้อที่ตรวจ</h3><p class="sub" style="margin-top:0">ตัวเลข: ใส่ค่าต่ำสุด / สูงสุด ถ้าวัดได้นอกช่วงนี้ ระบบบันทึกเป็น NG ให้เอง · สัปดาห์ละ / เดือนละครั้ง: ขึ้นให้ตรวจเฉพาะครั้งแรกของสัปดาห์ (เริ่มวันจันทร์) / ของเดือน</p>
     <div id="cktRows"></div><button class="btn ghost sm" id="cktAdd">+ เพิ่มหัวข้อ</button>
     <h3 class="sec">เครื่องที่ต้องตรวจด้วยแบบฟอร์มนี้ <span class="sub" id="cktN"></span></h3>
     <label class="sr" for="cktQ">ค้นหาเครื่อง</label><input id="cktQ" class="search" placeholder="ค้นหาเครื่อง">
@@ -2275,7 +2283,7 @@ function ckTplEdit(id) {
     <div class="btns" style="margin-top:12px"><button class="btn" id="cktSave">บันทึก</button>${id ? '<button class="btn ghost bad-t" id="cktDel">ลบแบบฟอร์ม</button>' : ''}</div>`, 'wide');
   const num = v => v === '' || v == null ? null : Number(v);
   const sync = () => {
-    $$('.ckt-t').forEach(e => items[e.dataset.i].t = e.value); $$('.ckt-k').forEach(e => items[e.dataset.i].k = e.value);
+    $$('.ckt-t').forEach(e => items[e.dataset.i].t = e.value); $$('.ckt-k').forEach(e => items[e.dataset.i].k = e.value); $$('.ckt-f').forEach(e => items[e.dataset.i].f = e.value || undefined);
     $$('.ckt-u').forEach(e => items[e.dataset.i].u = e.value); $$('.ckt-min').forEach(e => items[e.dataset.i].min = num(e.value)); $$('.ckt-max').forEach(e => items[e.dataset.i].max = num(e.value));
   };
   const draw = () => {
@@ -2292,8 +2300,10 @@ function ckTplEdit(id) {
   $('#cktQ').oninput = e => { const k = e.target.value.trim().toLowerCase(); $$('#cktMs label').forEach(l => l.hidden = !!k && !l.dataset.q.includes(k)); };
   $('#cktSave').onclick = async () => {
     sync();
-    const name = $('#cktName').value.trim(), its = items.filter(i => (i.t || '').trim()).map(i => i.k === 'num' ? { t: i.t.trim(), k: 'num', u: (i.u || '').trim(), min: i.min ?? null, max: i.max ?? null } : { t: i.t.trim(), k: 'ok' });
+    const name = $('#cktName').value.trim(), its = items.filter(i => (i.t || '').trim()).map(i => Object.assign(i.k === 'num' ? { t: i.t.trim(), k: 'num', u: (i.u || '').trim(), min: i.min ?? null, max: i.max ?? null } : { t: i.t.trim(), k: 'ok' }, CKF[i.f] ? { f: i.f } : {}));
     if (!name) return toast('ใส่ชื่อแบบฟอร์ม'); if (!its.length) return toast('ใส่หัวข้ออย่างน้อย 1 ข้อ');
+    if (!its.some(i => !i.f)) return toast('ต้องมีหัวข้อที่ตรวจทุกครั้งอย่างน้อย 1 ข้อ');
+    if (new Set(its.map(i => i.t)).size < its.length) return toast('มีหัวข้อชื่อซ้ำกัน');
     const bad = its.find(i => i.k === 'num' && i.min != null && i.max != null && i.min > i.max); if (bad) return toast(`“${bad.t}”: ค่าต่ำสุดมากกว่าค่าสูงสุด`);
     const tid = id || 'tpl-' + Date.now().toString(36), chosen = new Set([...$$('#cktMs input:checked')].map(c => c.value));
     $('#cktSave').disabled = true;
