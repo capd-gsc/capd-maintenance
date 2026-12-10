@@ -742,7 +742,7 @@ const VIEWS = {
     let rows = D.machines;
     if (S.mq) { const k = S.mq.toLowerCase(); rows = rows.filter(m => Object.values(m).join(' ').toLowerCase().includes(k)); }
     return `<div class="h-row"><h1>Machine Master</h1><span class="sub">${D.machines.length} เครื่อง</span>${D.hasParts ? '<button class="btn ghost" data-nav="vendors">Vendor</button>' : ''}
-      ${isAdmin() ? `<button class="btn" id="mAdd">+ เพิ่มเครื่อง</button><button class="btn ghost" id="qrAll">พิมพ์ QR ทั้งหมด</button><label class="btn ghost" for="mImport" style="cursor:pointer">นำเข้าจาก Excel</label><input id="mImport" type="file" accept=".xlsx,.xls" hidden>` : ''}</div>
+      ${isAdmin() ? `<button class="btn" id="mAdd">+ เพิ่มเครื่อง</button><button class="btn ghost" id="qrAll">พิมพ์ QR ทั้งหมด</button><button class="btn ghost" id="mTplX">แบบฟอร์ม Excel กรอกข้อมูลเครื่อง</button><label class="btn ghost" for="mImport" style="cursor:pointer">นำเข้าจาก Excel</label><input id="mImport" type="file" accept=".xlsx,.xls" hidden>` : ''}</div>
     <div class="fbar"><span class="sub">${isAdmin() ? 'นำเข้าแบบฟอร์ม CAPD-Maintenance-Data-Template.xlsx หรือไฟล์แผนเดิม (ชีท LAB EQUIP.PLAN) · กดรหัสเครื่องเพื่อดู Dashboard' : 'แก้ไขได้เฉพาะผู้ดูแลระบบ'}</span><div class="sp"></div><label class="sr" for="mq">ค้นหาเครื่อง</label><input id="mq" class="search" placeholder="ค้นหาเครื่อง / Location" value="${esc(S.mq)}"></div>
     ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Machine no.</th><th>Machine Name</th><th>Model</th><th>Serial</th><th>Type</th><th>Location</th><th>Status</th><th>Priority</th><th>Maint. Type</th><th>Responsibility</th><th>Vendor</th><th>Contact</th>${isAdmin() ? '<th></th>' : ''}</tr></thead><tbody>
     ${rows.map(m => `<tr><td class="mono"><span class="mrow">${mPhotos(m.machine_no)[0] ? imgTag(mPhotos(m.machine_no)[0].path, '', 'mthumb') : ''}<a class="folio" href="?m=${encodeURIComponent(m.machine_no)}" data-scan="${esc(m.machine_no)}">${esc(m.machine_no)}</a></span></td><td>${esc(m.machine_name)}${m.parent_machine ? '<br>' + parentTag(m) : ''}${kidsOf(m.machine_no).length ? `<br><span class="sub">อุปกรณ์ประกอบ ${kidsOf(m.machine_no).length} รายการ</span>` : ''}</td><td>${esc(m.model)}</td><td class="mono">${esc(m.serial_number)}</td><td>${esc(m.machine_type)}</td><td>${esc(m.location)}</td><td><span class="pill ${m.status === 'Active' ? 's-confirm' : m.status === 'Maintenance' ? 's-wait' : 's-done'}">${esc(m.status)}</span></td><td class="u-${esc(m.priority)}">${esc(m.priority)}</td><td>${esc(m.maintenance_type)}</td><td>${esc(nm(m.responsibility))}</td><td>${esc(m.supplier)}</td><td>${esc(m.contact_person)}<br><span class="sub">${esc(m.phone)}</span></td>${isAdmin() ? `<td class="row-actions"><button class="btn ghost sm" data-medit="${esc(m.machine_no)}">แก้ไข</button><button class="btn ghost sm" data-qr="${esc(m.machine_no)}">QR</button><button class="btn ghost sm bad-t" data-mdel="${esc(m.machine_no)}">ลบ</button></td>` : ''}</tr>`).join('')}
@@ -2248,7 +2248,7 @@ function ckPage() {
   const today = `<div class="fbar"><label class="sr" for="ckq">ค้นหาเครื่อง</label><input id="ckq" class="search" placeholder="ค้นหาเครื่อง" value="${esc(S.ckq || '')}"></div>` + (ms.length ? `<div class="tbl-wrap"><table><thead><tr><th>เครื่อง</th><th>แบบฟอร์ม</th><th>วันนี้</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${ms.map(m => { const r = ckToday(m.machine_no); return `<tr data-q="${ckQ(m)}"><td><a href="?m=${encodeURIComponent(m.machine_no)}" class="folio" data-scan="${esc(m.machine_no)}">${esc(m.machine_no)}</a> ${esc(m.machine_name || '')}<br><span class="sub">${esc(m.location || '')}</span></td><td>${esc(ckOf(m).name)}</td><td>${ckStat(m)}</td><td>${r ? `${esc(ckWho(r))}<br><span class="sub">${hhmm(r.created_at)} น.</span>` : '<span class="sub">-</span>'}</td><td>${r ? `<button class="btn ghost sm" data-ckview="${r.id}">ดูผล</button>` : `<button class="btn sm" data-ck="${esc(m.machine_no)}">ตรวจ</button>`}</td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty">ยังไม่มีเครื่องที่ต้องตรวจประจำวัน${isAdmin() ? ' · ไปที่แท็บ “แบบฟอร์ม” แล้วเลือกเครื่องที่ใช้แบบฟอร์มนั้น' : ''}</div>`);
   const runs = (D.ckRuns || []).filter(r => !S.ckNg || r.ng_count);
   const hist = `<div class="fbar"><label><input type="checkbox" id="ckNg" ${S.ckNg ? 'checked' : ''}> แสดงเฉพาะที่มี NG</label></div>` + (runs.length ? `<div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>เครื่อง</th><th>ผล</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${runs.map(r => `<tr><td class="num">${dmy(r.run_date)} · ${hhmm(r.created_at)}</td><td><b class="mono">${esc(r.machine_no)}</b> ${esc(M(r.machine_no).machine_name || '')}</td><td>${r.ng_count ? `<span class="pill s-rej">NG ${r.ng_count} ข้อ</span>` : '<span class="pill s-confirm">ปกติ</span>'}</td><td>${esc(ckWho(r))}</td><td><button class="btn ghost sm" data-ckview="${r.id}">ดู</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">ยังไม่มีผลตรวจ</div>');
-  const forms = `<div class="ck-tpls">${(D.ckTpl || []).map(t => { const n = D.machines.filter(m => m.checklist_template === t.id).length; return `<div class="card ck-tpl"><h3>${esc(t.name)}</h3><span class="sub">${t.items.length} ข้อ · ใช้กับ ${n} เครื่อง</span><ol>${t.items.slice(0, 4).map(i => `<li>${esc(i.t)}${i.k === 'num' ? ` <span class="sub">(${esc(i.u || 'ตัวเลข')})</span>` : ''}</li>`).join('')}${t.items.length > 4 ? `<li class="sub">… อีก ${t.items.length - 4} ข้อ</li>` : ''}</ol><button class="btn ghost sm" data-cktpl="${esc(t.id)}">${isAdmin() ? 'แก้ไข / เลือกเครื่อง' : 'ดูทั้งหมด'}</button></div>`; }).join('')}</div>${isAdmin() ? '<button class="btn" data-cktpl="" style="margin-top:12px">+ แบบฟอร์มใหม่</button>' : ''}`;
+  const forms = `<div class="ck-tpls">${(D.ckTpl || []).map(t => { const n = D.machines.filter(m => m.checklist_template === t.id).length; return `<div class="card ck-tpl"><h3>${esc(t.name)}</h3><span class="sub">${t.items.length} ข้อ · ใช้กับ ${n} เครื่อง</span><ol>${t.items.slice(0, 4).map(i => `<li>${esc(i.t)}${i.k === 'num' ? ` <span class="sub">(${esc(i.u || 'ตัวเลข')})</span>` : ''}</li>`).join('')}${t.items.length > 4 ? `<li class="sub">… อีก ${t.items.length - 4} ข้อ</li>` : ''}</ol><button class="btn ghost sm" data-cktpl="${esc(t.id)}">${isAdmin() ? 'แก้ไข / เลือกเครื่อง' : 'ดูทั้งหมด'}</button></div>`; }).join('')}</div>${isAdmin() ? `<div class="btns" style="margin-top:12px"><button class="btn" data-cktpl="">+ แบบฟอร์มใหม่</button>${(D.ckTpl || []).length ? '<button class="btn ghost" data-ckfx="">Export แบบฟอร์มทั้งหมด (Excel)</button>' : ''}</div>` : ''}`;
   return `<div class="h-row"><h1>ตรวจเครื่องประจำวัน</h1><span class="sub">วันนี้ ${done} / ${ms.length} เครื่อง</span>${moreMenu(['<button class="mi" data-ckx="0">Export ผลตรวจ เดือนนี้ (Excel)</button>', '<button class="mi" data-ckx="1">Export ผลตรวจ เดือนก่อน (Excel)</button>'])}</div>
     ${tabs('ck', [['today', 'วันนี้', today, ms.length - done], ['hist', 'ประวัติ 60 วัน', hist], ['forms', 'แบบฟอร์ม', forms, (D.ckTpl || []).length]])}`;
 }
@@ -2280,7 +2280,8 @@ function ckTplEdit(id) {
     <h3 class="sec">เครื่องที่ต้องตรวจด้วยแบบฟอร์มนี้ <span class="sub" id="cktN"></span></h3>
     <label class="sr" for="cktQ">ค้นหาเครื่อง</label><input id="cktQ" class="search" placeholder="ค้นหาเครื่อง">
     <div class="ckt-ms" id="cktMs">${D.machines.filter(m => m.status !== 'Inactive').map(m => { const o = m.checklist_template && m.checklist_template !== id ? ckTpl(m.checklist_template) : null; return `<label data-q="${ckQ(m)}"><input type="checkbox" value="${esc(m.machine_no)}" ${id && m.checklist_template === id ? 'checked' : ''}> <b class="mono">${esc(m.machine_no)}</b> ${esc(m.machine_name || '')}${o ? ` <span class="sub">(ตอนนี้ใช้: ${esc(o.name)})</span>` : ''}</label>`; }).join('')}</div>
-    <div class="btns" style="margin-top:12px"><button class="btn" id="cktSave">บันทึก</button>${id ? '<button class="btn ghost bad-t" id="cktDel">ลบแบบฟอร์ม</button>' : ''}</div>`, 'wide');
+    <div class="btns" style="margin-top:12px"><button class="btn" id="cktSave">บันทึก</button>${id ? `<button class="btn ghost" data-ckfx="${esc(id)}">Export แบบฟอร์มนี้ (Excel)</button><button class="btn ghost bad-t" id="cktDel">ลบแบบฟอร์ม</button>` : ''}</div>`, 'wide');
+  $$('#modal [data-ckfx]').forEach(b => b.onclick = () => ckTplExport(b.dataset.ckfx));
   const num = v => v === '' || v == null ? null : Number(v);
   const sync = () => {
     $$('.ckt-t').forEach(e => items[e.dataset.i].t = e.value); $$('.ckt-k').forEach(e => items[e.dataset.i].k = e.value); $$('.ckt-f').forEach(e => items[e.dataset.i].f = e.value || undefined);
@@ -3048,6 +3049,109 @@ async function delDoc(id, btn) {
   toast('ลบแล้ว'); reload();
 }
 
+
+/* ---------- Excel สำหรับผู้ดูแลระบบ: แบบฟอร์มกรอกข้อมูลเครื่อง · แบบฟอร์มตรวจ ---------- */
+const XJS = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+const xFill = c => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: c } });
+const xThin = { style: 'thin', color: { argb: 'FF9AA6B5' } }, xBorder = { top: xThin, left: xThin, bottom: xThin, right: xThin };
+async function xSave(wb, name) {
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+// แบบฟอร์มกรอกข้อมูลเครื่อง: หัวคอลัมน์เดียวกับที่ "นำเข้าจาก Excel" อ่าน · มีเครื่องที่อยู่ในระบบแล้ว แก้แล้วนำเข้ากลับได้
+async function machineTplExport() {
+  if (!isAdmin()) return toast('เฉพาะผู้ดูแลระบบ');
+  try {
+    if (typeof ExcelJS === 'undefined') await loadJs(XJS);
+    const wb = new ExcelJS.Workbook();
+    const cols = [['Machine number', 16, 1], ['Machine Name', 30, 1], ['Model', 16], ['Serial Number', 16], ['Machine Type', 15, 0, 'type'], ['Location', 26, 0, 'loc'],
+      ['Status', 12, 0, 'mstatus'], ['Priority', 10, 0, 'prio'], ['Maintenance Type', 15, 0, 'mtype'], ['Responsibility', 26, 0, 'user'], ['Eng,Foreman', 26, 0, 'user'],
+      ['Vendor', 24], ['Contact Person', 18], ['เบอร์โทรศัพท์', 15], ['E-mail', 24], ['Line/ช่องทางอื่น', 16], ['PM DATE', 12, 0, 'date'], ['PM Interval', 10, 0, 'int'],
+      ['CAL DATE', 12, 0, 'date'], ['CAL Interval', 10, 0, 'int'], ...(D.hasParts ? [['อุปกรณ์ของเครื่อง', 16]] : [])];
+    const hw = wb.addWorksheet('วิธีกรอก'); hw.getColumn(1).width = 112;
+    [['แบบฟอร์มกรอกข้อมูลเครื่องจักร · ' + C.APP_NAME, { bold: true, size: 14 }], ['สร้างเมื่อ ' + dmy(todayIso()) + ' · มีเครื่องในระบบ ' + D.machines.length + ' เครื่อง (อยู่ในชีทแล้ว แก้ไขได้)', { color: { argb: 'FF555555' } }], ['', {}],
+      ['1. กรอกที่ชีท “Machine Master” 1 แถว = 1 เครื่อง · ช่องหัวสีเขียวเข้ม (Machine number, Machine Name) ต้องกรอก', {}],
+      ['2. Machine Type, Location, Status, Priority, Maintenance Type, Responsibility, Eng,Foreman: กดช่องแล้วกดลูกศรเลือกจากรายการ', {}],
+      ['3. Responsibility / Eng,Foreman ใส่อีเมลของผู้ใช้ในระบบ · Priority: High / Medium / Low', {}],
+      ['4. PM DATE / CAL DATE = วันที่ทำครั้งล่าสุด (วัน/เดือน/ปี ค.ศ. เช่น 15/03/2026) · PM / CAL Interval = รอบเป็นเดือน (เช่น 12)', {}],
+      ...(D.hasParts ? [['5. อุปกรณ์ของเครื่อง: ใส่ Machine number ของเครื่องหลัก (เช่น Extensometer ของเครื่อง UTM) · เครื่องหลักเว้นว่าง', {}]] : []),
+      ['แถวที่ขึ้นต้นด้วย “ตัวอย่าง” ระบบจะข้ามให้ · ห้ามเปลี่ยนชื่อหัวคอลัมน์ · ช่องว่าง = ไม่มีข้อมูล (ถ้าเครื่องเดิมมีค่าอยู่ ค่าจะถูกลบ)', {}],
+      ['เสร็จแล้วบันทึกไฟล์ แล้วไปที่ ข้อมูลหลัก → เครื่องจักร → นำเข้าจาก Excel', { bold: true }]].forEach(([t, f], i) => { const c = hw.getCell(i + 1, 1); c.value = t; c.font = f; });
+    const ws = wb.addWorksheet('Machine Master', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
+    const users = D.profiles.filter(u => u.active !== false).map(u => u.email).sort();
+    const lists = wb.addWorksheet('ตัวเลือก', { state: 'hidden' }), ref = {};
+    [['type', OPT.type], ['loc', OPT.loc], ['mstatus', OPT.mstatus], ['prio', OPT.prio], ['mtype', OPT.mtype], ['user', users]].forEach(([k, vals], j) => {
+      lists.getCell(1, j + 1).value = k; vals.forEach((v, i) => lists.getCell(i + 2, j + 1).value = v);
+      const L = String.fromCharCode(65 + j); ref[k] = `'ตัวเลือก'!$${L}$2:$${L}$${Math.max(2, vals.length + 1)}`;
+    });
+    cols.forEach(([h, w, req], i) => { ws.getColumn(i + 1).width = w; const c = ws.getCell(1, i + 1); c.value = h; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = xFill(req ? 'FF1F7A3E' : 'FF1D64A8'); c.alignment = { wrapText: true, vertical: 'middle' }; c.border = xBorder; });
+    ws.getRow(1).height = 30;
+    const dt = d => d ? new Date(d + 'T00:00:00Z') : null;
+    const rows = [['ตัวอย่าง-01', 'ตัวอย่าง: Twin Screw Extruder', 'ZSK 40', 'SN-0001', OPT.type[0], OPT.loc[0], 'Active', 'Medium', 'PM', users[0] || '', '', 'บริษัท ตัวอย่าง จำกัด', '', '', '', '', dt(todayIso()), 12, null, null, ...(D.hasParts ? [''] : [])],
+      ...D.machines.slice().sort((a, b) => a.machine_no.localeCompare(b.machine_no)).map(m => [m.machine_no, m.machine_name, m.model, m.serial_number, m.machine_type, m.location, m.status, m.priority, m.maintenance_type, m.responsibility, m.eng_foreman,
+        m.supplier, m.contact_person, m.phone, m.email, m.other_contact, dt(m.pm_last_date), m.pm_interval_month, dt(m.cal_last_date), m.cal_interval_month, ...(D.hasParts ? [m.parent_machine || ''] : [])])];
+    rows.forEach((v, k) => { const row = ws.getRow(k + 2); v.forEach((x, i) => { const c = row.getCell(i + 1); c.value = x ?? null; c.border = xBorder; if (cols[i][3] === 'date') c.numFmt = 'dd/mm/yyyy'; if (k === 0) c.font = { italic: true, color: { argb: 'FF8A94A3' } }; }); });
+    const last = Math.max(rows.length + 1, 300);   // เผื่อแถวว่างให้เพิ่มเครื่องใหม่
+    cols.forEach(([, , , kind], i) => {
+      const L = ws.getColumn(i + 1).letter, r = `${L}2:${L}${last}`;
+      if (ref[kind]) ws.dataValidations.add(r, { type: 'list', allowBlank: true, formulae: [ref[kind]], showErrorMessage: kind !== 'loc', errorStyle: kind === 'loc' ? 'information' : 'stop', errorTitle: cols[i][0], error: 'เลือกจากรายการ (กดลูกศรที่ช่อง)' });
+      if (kind === 'int') ws.dataValidations.add(r, { type: 'whole', operator: 'between', allowBlank: true, formulae: [1, 120], showErrorMessage: true, error: 'รอบเป็นจำนวนเดือน 1–120' });
+      if (kind === 'date') ws.dataValidations.add(r, { type: 'date', operator: 'between', allowBlank: true, formulae: [new Date(Date.UTC(2000, 0, 1)), new Date(Date.UTC(2040, 11, 31))], showErrorMessage: true, error: 'กรอกเป็นวันที่ เช่น 15/03/2026' });
+    });
+    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: rows.length + 1, column: cols.length } };
+    await xSave(wb, `CAPD-Machine-Master-${todayIso()}.xlsx`);
+    toast('ดาวน์โหลดแบบฟอร์มแล้ว · มีเครื่องเดิม ' + D.machines.length + ' เครื่อง');
+  } catch (e) { fail(e); }
+}
+// แบบฟอร์มตรวจ → Excel: สรุป + หัวข้อทั้งหมด + ใบตรวจรายเดือน (พิมพ์ A4 แนวนอน ใช้เป็นกระดาษสำรองได้)
+async function ckTplExport(id) {
+  if (!isAdmin()) return toast('เฉพาะผู้ดูแลระบบ');
+  const ts = (D.ckTpl || []).filter(t => !id || t.id === id); if (!ts.length) return toast('ยังไม่มีแบบฟอร์ม');
+  try {
+    if (typeof ExcelJS === 'undefined') await loadJs(XJS);
+    const wb = new ExcelJS.Workbook(), ms = t => D.machines.filter(m => m.checklist_template === t.id).sort((a, b) => a.machine_no.localeCompare(b.machine_no));
+    const crit = it => it.k === 'num' ? [it.min != null || it.max != null ? `${it.min ?? '…'} – ${it.max ?? '…'}` : 'จดค่า', it.u].filter(Boolean).join(' ') : 'OK / NG';
+    const head = (ws, hs, ws2) => { hs.forEach((h, i) => { const c = ws.getCell(1, i + 1); c.value = h; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = xFill('FF1D64A8'); c.border = xBorder; c.alignment = { vertical: 'middle', wrapText: true }; ws.getColumn(i + 1).width = ws2[i]; }); ws.views = [{ state: 'frozen', ySplit: 1 }]; };
+    const cell = (c, v) => { c.value = v ?? null; c.border = xBorder; c.alignment = { vertical: 'top', wrapText: true }; };
+    const s1 = wb.addWorksheet('สรุป'); head(s1, ['แบบฟอร์ม', 'จำนวนข้อ', 'ใช้กับเครื่อง', 'แก้ไขล่าสุด'], [36, 10, 70, 14]);
+    ts.forEach((t, k) => { const r = s1.getRow(k + 2); [t.name, t.items.length, ms(t).map(m => `${m.machine_no} ${m.machine_name || ''}`.trim()).join('\n') || '(ยังไม่ผูกเครื่อง)', t.updated_at ? dmy(new Date(t.updated_at)) : ''].forEach((v, i) => cell(r.getCell(i + 1), v)); });
+    const s2 = wb.addWorksheet('หัวข้อทั้งหมด'); head(s2, ['แบบฟอร์ม', 'ข้อ', 'หัวข้อตรวจ', 'ชนิด', 'ต่ำสุด', 'สูงสุด', 'หน่วย', 'ความถี่'], [30, 6, 64, 10, 9, 9, 10, 15]);
+    let n = 2; ts.forEach(t => t.items.forEach((it, i) => { const r = s2.getRow(n++); [t.name, i + 1, it.t, it.k === 'num' ? 'ตัวเลข' : 'OK / NG', it.min ?? null, it.max ?? null, it.u || null, CKF[it.f] || 'ทุกครั้ง'].forEach((v, j) => cell(r.getCell(j + 1), v)); }));
+    const used = new Set(['สรุป', 'หัวข้อทั้งหมด']);
+    for (const t of ts) {
+      let nm0 = String(t.name).replace(/[\\\/*?:\[\]]/g, ' ').trim().slice(0, 28) || 'แบบฟอร์ม', sn = nm0, k = 2; while (used.has(sn)) sn = `${nm0} ${k++}`; used.add(sn);
+      const ws = wb.addWorksheet(sn, { pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .3, right: .3, top: .4, bottom: .4, header: .2, footer: .2 } } });
+      const D0 = 4, LAST = D0 + 30, NOTE = LAST + 1, mc = ms(t);
+      ws.getColumn(1).width = 4; ws.getColumn(2).width = 46; ws.getColumn(3).width = 13; for (let c = D0; c <= LAST; c++) ws.getColumn(c).width = 3.6; ws.getColumn(NOTE).width = 14;
+      ws.mergeCells(1, 1, 1, NOTE); Object.assign(ws.getCell(1, 1), { value: 'แบบฟอร์มตรวจก่อนใช้งาน · ' + t.name, font: { bold: true, size: 14 } });
+      ws.mergeCells(2, 1, 2, 3); Object.assign(ws.getCell(2, 1), { value: 'เครื่อง: ' + (mc.map(m => m.machine_no).join(', ') || '................................'), font: { size: 11 }, alignment: { wrapText: true, vertical: 'top' } });
+      ws.mergeCells(2, D0, 2, NOTE); Object.assign(ws.getCell(2, D0), { value: 'เดือน .............................  ปี .................', alignment: { horizontal: 'right' } });
+      ws.getRow(2).height = mc.length > 6 ? 30 : 18;
+      ['ข้อ', 'หัวข้อตรวจ', 'เกณฑ์ / ความถี่'].forEach((h, i) => { const c = ws.getCell(3, i + 1); c.value = h; });
+      for (let d = 1; d <= 31; d++) ws.getCell(3, D0 + d - 1).value = d;
+      ws.getCell(3, NOTE).value = 'หมายเหตุ';
+      for (let c = 1; c <= NOTE; c++) { const x = ws.getCell(3, c); x.font = { bold: true }; x.fill = xFill('FFE5EEF8'); x.border = xBorder; x.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; }
+      t.items.forEach((it, i) => {
+        const r = ws.getRow(4 + i); r.height = it.t.length > 55 ? 30 : 18;
+        [i + 1, it.t, crit(it) + (CKF[it.f] ? '\n' + CKF[it.f] : '')].forEach((v, j) => { const c = r.getCell(j + 1); c.value = v; c.alignment = { vertical: 'middle', wrapText: true, horizontal: j === 1 ? 'left' : 'center' }; });
+        for (let c = 1; c <= NOTE; c++) { r.getCell(c).border = xBorder; if (it.k === 'num' && c >= D0 && c <= LAST) r.getCell(c).fill = xFill('FFF6F8FB'); }
+        if (CKF[it.f] || it.k === 'num') r.getCell(3).font = { size: 9 };
+      });
+      const sig = 4 + t.items.length, r = ws.getRow(sig); r.height = 30;
+      ws.mergeCells(sig, 1, sig, 3); Object.assign(r.getCell(1), { value: 'ผู้ตรวจ (ลงชื่อ)', font: { bold: true }, alignment: { vertical: 'middle' } });
+      for (let c = 1; c <= NOTE; c++) r.getCell(c).border = xBorder;
+      ws.mergeCells(sig + 1, 1, sig + 1, NOTE);
+      Object.assign(ws.getCell(sig + 1, 1), { value: 'ใส่เครื่องหมาย  √ = ปกติ   × = ไม่ปกติ (เขียนอาการในหมายเหตุ แล้วแจ้งหัวหน้างาน)   - = ไม่ได้ตรวจ  · ข้อที่เป็นตัวเลข กรอกค่าที่วัดได้ · สัปดาห์ละ / เดือนละครั้ง ตรวจเฉพาะครั้งแรกของสัปดาห์ (เริ่มวันจันทร์) / ของเดือน', font: { size: 9 }, alignment: { wrapText: true } });
+      ws.getRow(sig + 1).height = 26;
+      ws.mergeCells(sig + 2, 1, sig + 2, NOTE);
+      Object.assign(ws.getCell(sig + 2, 1), { value: `Export จาก ${C.APP_NAME} ${dmy(todayIso())} · ตรวจผ่านระบบ: สแกน QR ที่เครื่อง`, font: { size: 9, color: { argb: 'FF8A94A3' } } });
+      ws.pageSetup.printTitlesRow = '3:3';
+    }
+    await xSave(wb, id ? `CAPD-Checklist-${String(ts[0].name).replace(/[\\\/:*?"<>|]/g, ' ').trim()}.xlsx` : `CAPD-Checklist-Forms-${todayIso()}.xlsx`);
+    toast(`Export แล้ว ${ts.length} แบบฟอร์ม`);
+  } catch (e) { fail(e); }
+}
+
 /* ---------- export ---------- */
 function exportRequests() {
   const rows = D.requests.map(q => { const m = M(q.machine_no); return {
@@ -3302,6 +3406,8 @@ function bind() {
   const ckF = () => { const k = (S.ckq || '').trim().toLowerCase(); $$('#main [data-q]').forEach(el => el.hidden = !!k && !el.dataset.q.includes(k)); };
   $('#ckq') && ($('#ckq').oninput = e => { S.ckq = e.target.value; ckF(); }); ckF();
   $('#pfForm') && ($('#pfForm').onclick = exportForm);
+  $('#mTplX') && ($('#mTplX').onclick = machineTplExport);
+  $$('[data-ckfx]').forEach(b => b.onclick = () => ckTplExport(b.dataset.ckfx));
   $('#pmAutoT') && ($('#pmAutoT').onclick = pmAutoToggle);
   $$('[data-pmopen]').forEach(b => b.onclick = () => { const [no, kind] = b.dataset.pmopen.split('|'); b.disabled = true; openPmJob(no, kind); });
   $('#mAdd') && ($('#mAdd').onclick = () => machineForm(null));
