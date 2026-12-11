@@ -252,6 +252,25 @@ function planList() {
   }
   return out.sort((a, b) => a.days - b.days);
 }
+// ตัวกรองแผน PM/CAL: คำค้น (เครื่อง/ชื่อ/Location/ผู้รับผิดชอบ) · ประเภท · ผู้รับผิดชอบ (ใช้ทั้งมุมมองรายการ สัปดาห์ เดือน)
+function calMatch(x) {
+  if (S.calKind && x.kind !== S.calKind) return false;
+  if (S.calWho && (x.m.responsibility || '') !== (S.calWho === '-' ? '' : S.calWho)) return false;
+  if (!S.calQ) return true;
+  const k = S.calQ.toLowerCase();
+  return [x.m.machine_no, x.m.machine_name, x.m.location, x.kind, x.m.responsibility, nm(x.m.responsibility), ...(x.m.former_nos || [])].join(' ').toLowerCase().includes(k);
+}
+const CAL_ST = [['all', 'ทั้งหมด', () => true], ['late', 'เกินกำหนด', x => x.days < 0], ['d30', 'ครบใน 30 วัน', x => x.days >= 0 && x.days <= 30], ['d90', 'ครบใน 90 วัน', x => x.days >= 0 && x.days <= 90]];
+function calFilterBar(all, withSt) {
+  const base = all.filter(calMatch), who = [...new Set(all.map(x => x.m.responsibility || ''))].sort((a, b) => nm(a).localeCompare(nm(b), 'th'));
+  const on = !!(S.calQ || S.calKind || S.calWho || (withSt && (S.calSt || 'all') !== 'all'));
+  return `<div class="fbar cal-f">${withSt ? CAL_ST.map(([k, l, f]) => `<button class="chip ${(S.calSt || 'all') === k ? 'on' : ''}" data-calst="${k}">${l} <span class="sub">${base.filter(f).length}</span></button>`).join('') : ''}
+    <div class="sp"></div>
+    <label class="sr" for="calKind">ประเภท</label><select id="calKind" class="inp"><option value="">PM + CAL</option>${['PM', 'CAL'].map(k => `<option ${S.calKind === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
+    <label class="sr" for="calWho">ผู้รับผิดชอบ</label><select id="calWho" class="inp"><option value="">ผู้รับผิดชอบทุกคน</option>${who.map(e => `<option value="${esc(e || '-')}" ${S.calWho === (e || '-') ? 'selected' : ''}>${e ? esc(nm(e)) : '— ยังไม่ระบุ —'}</option>`).join('')}</select>
+    <label class="sr" for="calq">ค้นหาแผน PM / CAL</label><input id="calq" class="search" placeholder="ค้นหาเครื่อง / ชื่อ / Location / ผู้รับผิดชอบ" value="${esc(S.calQ || '')}">
+    ${on ? '<button class="btn ghost sm" id="calClr">ล้างตัวกรอง</button>' : ''}</div>`;
+}
 const daysLeft = due => { const t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((new Date(due + 'T00:00:00') - t) / 864e5); };
 const tierOf = d => d <= 30 ? 3 : d <= 60 ? 2 : 1;
 function myReminders() {
@@ -752,13 +771,14 @@ const VIEWS = {
   cal() {
     if (S.calView === 'month') return calMonth();
     if (S.calView === 'week') return calWeek();
-    const p = planList();
+    const all = planList(), stf = (CAL_ST.find(c => c[0] === (S.calSt || 'all')) || CAL_ST[0])[2], p = all.filter(x => calMatch(x) && stf(x));
     const st = d => d < 0 ? `<span class="pill s-rej">เกินกำหนด ${-d} วัน</span>` : d <= 90 ? `<span class="pill s-wait">อีก ${d} วัน · ขั้น ${tierOf(d)}</span>` : `<span class="pill s-confirm">อีก ${d} วัน</span>`;
     return `<div class="h-row"><h1>แผน PM / CAL</h1>${calToggle()}${D.pmAuto === false ? '<span class="pill s-wait" title="ผู้ดูแลระบบปิดไว้ · กดปุ่ม “เปิดใบงาน” ในแต่ละแถวเมื่อพร้อมเริ่มงาน">เปิดใบงานอัตโนมัติ: ปิด</span>' : '<span class="sub">ระบบเปิดใบงานอัตโนมัติเมื่อเหลือ 90 วัน และแจ้งเตือน 3 ขั้น</span>'}${calMenu()}</div>
     <div class="note" style="margin-bottom:14px">ขั้น 1 (≤ 3 เดือน): Member ผู้รับผิดชอบ · ขั้น 2 (≤ 2 เดือน): + Foreman Day · ขั้น 3 (≤ 1 เดือน): + Manager · เตือนทุกวันจนกว่า Member จะกด “เริ่มดำเนินการ” ในใบงาน</div>
+    ${all.length ? calFilterBar(all, true) + `<p class="sub" style="margin:0 0 8px">แสดง ${p.length} จาก ${all.length} รายการ</p>` : ''}
     ${p.length ? `<div class="tbl-wrap"><table><thead><tr><th>Machine</th><th>ประเภท</th><th>ครั้งล่าสุด</th><th>Interval</th><th>ครบกำหนด</th><th>สถานะ</th><th>Member</th><th>ใบงาน</th>${isAdmin() ? '<th></th>' : ''}</tr></thead><tbody>
     ${p.map(x => `<tr><td><b class="mono">${esc(x.m.machine_no)}</b> ${esc(x.m.machine_name)}<br><span class="sub">${esc(x.m.location)}</span>${x.m.parent_machine ? ' · ' + parentTag(x.m) : ''}</td><td>${x.kind}<br><button class="btn ghost sm" data-tag="${esc(x.m.machine_no)}|${x.kind}" title="พิมพ์ Tag ${x.kind}">Tag</button></td><td class="num">${fd(x.last)}</td><td class="num">${x.iv} เดือน</td><td class="num">${fd(x.next)}</td><td>${st(x.days)}</td><td>${esc(nm(x.m.responsibility))}</td><td>${x.job ? `<a class="folio" href="#" data-open="${esc(x.job.id)}">${esc(x.job.id)}</a><br>${pill(x.job.status)}${x.job.action_at ? '' : '<br><span class="sub">ยังไม่เริ่มดำเนินการ</span>'}` : `<span class="sub">-</span>${canOpenPm(x.m) ? `<br><button class="btn ghost sm" data-pmopen="${esc(x.m.machine_no)}|${x.kind}">เปิดใบงาน</button>` : ''}`}</td>${isAdmin() ? `<td><button class="btn ghost sm" data-done="${esc(x.m.machine_no)}|${x.kind}" title="แก้วันที่ทำล่าสุดเป็นวันนี้">ทำแล้ววันนี้</button></td>` : ''}</tr>`).join('')}
-    </tbody></table></div>` : '<div class="empty">ยังไม่มีแผน PM/CAL — ใส่วันที่ล่าสุดและ Interval ในหน้าเครื่องจักร</div>'}`;
+    </tbody></table></div>` : (all.length ? '<div class="empty">ไม่พบรายการตามตัวกรอง</div>' : '<div class="empty">ยังไม่มีแผน PM/CAL — ใส่วันที่ล่าสุดและ Interval ในหน้าเครื่องจักร</div>')}`;
   },
 
   parts() {
@@ -1817,7 +1837,7 @@ function calWeek() {
   const shift = n => { const d = new Date(mon); d.setDate(mon.getDate() + n * 7); return iso(d); };
   const t0 = todayIso(), last = days[6];
   const range = `${dmy(days[0])} – ${dmy(last)}`;
-  return `<div class="h-row"><h1>แผน PM / CAL</h1>${calToggle()}${calMenu()}</div>
+  return `<div class="h-row"><h1>แผน PM / CAL</h1>${calToggle()}${calMenu()}</div>${calFilterBar(planList(), false)}
     <div class="cal-nav"><button class="iconbtn ghosty" data-calweek="${shift(-1)}" aria-label="สัปดาห์ก่อน">‹</button><b>${range}</b><button class="iconbtn ghosty" data-calweek="${shift(1)}" aria-label="สัปดาห์ถัดไป">›</button><button class="btn ghost sm" data-calweek="">สัปดาห์นี้</button>
       <span class="cal-leg"><i class="ev-late"></i>เกินกำหนด <i class="ev-t3"></i>≤ 30 วัน <i class="ev-soon"></i>≤ 90 วัน <i class="ev-plan"></i>ตามแผน <i class="ev-done"></i>ทำแล้ว</span></div>
     <div class="wk">${days.map((d, i) => { const ds = iso(d), es = ev.filter(e => e.date === ds); return `<div class="wk-col ${ds === t0 ? 'today' : ''}">
@@ -1832,7 +1852,7 @@ const calToggle = () => `<div class="seg" role="group" aria-label="มุมม�
 function calEvents(y, mo) {
   const from = `${y}-${String(mo + 1).padStart(2, '0')}-01`, to = addMonths(from, 1);
   const ev = [];
-  for (const x of planList()) {
+  for (const x of planList().filter(calMatch)) {
     let due = x.next, k = 0;
     while (due < to && k < 60) { if (due >= from) ev.push({ date: due, kind: x.kind, m: x.m, job: k === 0 ? x.job : null, days: daysLeft(due), future: k > 0 }); due = addMonths(due, x.iv); k++; }
   }
@@ -1860,7 +1880,7 @@ function calMonth() {
   }
   const pick = S.calDay && S.calDay.startsWith(cur) ? ev.filter(e => e.date === S.calDay) : ev;
   const head = S.calDay && S.calDay.startsWith(cur) ? `วันที่ ${dmy(S.calDay)}` : `ทั้งเดือน ${TH[mo]} ${y}`;
-  return `<div class="h-row"><h1>แผน PM / CAL</h1>${calToggle()}${calMenu()}</div>
+  return `<div class="h-row"><h1>แผน PM / CAL</h1>${calToggle()}${calMenu()}</div>${calFilterBar(planList(), false)}
     <div class="cal-nav"><button class="iconbtn ghosty" data-calmonth="${shift(-1)}" aria-label="เดือนก่อน">‹</button><b>${TH[mo]} ${y}</b><button class="iconbtn ghosty" data-calmonth="${shift(1)}" aria-label="เดือนถัดไป">›</button><button class="btn ghost sm" data-calmonth="">เดือนนี้</button>
       <span class="cal-leg"><i class="ev-late"></i>เกินกำหนด <i class="ev-t3"></i>≤ 30 วัน <i class="ev-soon"></i>≤ 90 วัน <i class="ev-plan"></i>ตามแผน <i class="ev-done"></i>ทำแล้ว</span></div>
     <div class="cal" role="grid">${['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map(d => `<div class="cdh">${d}</div>`).join('')}${cells.join('')}</div>
@@ -3398,7 +3418,11 @@ function bind() {
   $$('[data-scanqr]').forEach(b => b.onclick = openScanner);
   $('#refresh').onclick = () => { reload(); toast('รีเฟรชข้อมูลแล้ว'); };
   const live = (id, key) => { const el = $('#' + id); if (el) el.oninput = () => { S[key] = el.value; const pos = el.selectionStart; render(); const n = $('#' + id); n.focus(); n.setSelectionRange(pos, pos); }; };
-  live('q', 'q'); live('dq', 'docQ'); live('mq', 'mq'); live('pq', 'pq'); live('vq', 'vq');
+  live('q', 'q'); live('dq', 'docQ'); live('mq', 'mq'); live('pq', 'pq'); live('vq', 'vq'); live('calq', 'calQ');
+  $$('[data-calst]').forEach(b => b.onclick = () => { S.calSt = b.dataset.calst; render(); });
+  $('#calKind') && ($('#calKind').onchange = e => { S.calKind = e.target.value; render(); });
+  $('#calWho') && ($('#calWho').onchange = e => { S.calWho = e.target.value; render(); });
+  $('#calClr') && ($('#calClr').onclick = () => { S.calQ = S.calKind = S.calWho = ''; S.calSt = 'all'; render(); });
   $$('#expReq').forEach(b => b.onclick = exportRequests);
   $$('[data-planx]').forEach(b => b.onclick = () => exportPlan(Number(b.dataset.planx)));
   bindMap();
