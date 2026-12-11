@@ -401,7 +401,6 @@ function render() {
   const cc = curCat(), cs = cats();
   const sub = S.view === 'detail' ? S.sel : S.view === 'scan' ? S.scanNo : esc(roleText(S.me));
   const back = ['detail', 'scan'].includes(S.view), backTo = S.view === 'detail' ? 'list' : 'machine';
-  const menuItem = it => `<button ${navAttr(it)} class="tn-i ${itemOn(it) ? 'on' : ''}" role="menuitem"><span><b>${it[1]}</b><small>${it[2]}</small></span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`;
   const page = (cc[2].find(itemOn) || [])[1] || CRUMBS[S.view];
   const bmain = isOp() ? [] : [['home', 'งานซ่อม', IC.home, 'work'], ['cal', 'แผน PM', IC.cal, 'plan'], null, ['parts', 'อะไหล่', IC.parts, 'stock']];
   $('#app').innerHTML = `
@@ -409,9 +408,8 @@ function render() {
     <header class="topb">
       <div class="brand desk-only">${LOGO}<span>CAPD <b>Maintenance</b></span></div>
       <div class="tb-title">${back ? `<button class="iconbtn ghosty" data-nav="${backTo}" aria-label="กลับ">${IC.back}</button>` : `<span>${avatar(S.me.email)}</span>`}<div><b>${CRUMBS[S.view]}</b><small>${sub}</small></div></div>
-      <nav class="tnav desk-only" aria-label="เมนูหลัก">${cs.map(c => c[2].length === 1 && c[0] !== 'op'
-        ? `<button ${navAttr(c[2][0])} class="tn-b ${cc[0] === c[0] ? 'on' : ''}">${c[1]}</button>`
-        : `<details class="tn" data-cat="${c[0]}"><summary class="tn-b ${cc[0] === c[0] ? 'on' : ''}">${c[1]}${catBadge(c) ? `<i class="badge">${catBadge(c)}</i>` : ''}<svg class="tn-c" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div class="tn-m" role="menu">${c[2].map(menuItem).join('')}</div></details>`).join('')}</nav>
+      <label class="tb-search desk-only"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="sr">ค้นหาเครื่องจักร</span><input id="tbSearch" list="tbMlist" placeholder="ค้นหาเลขเครื่อง / ชื่อเครื่อง" autocomplete="off"></label>
+      <datalist id="tbMlist">${D.machines.map(m => `<option value="${esc(m.machine_no)}">${esc(m.machine_name || '')}</option>`).join('')}</datalist>
       <div class="sp"></div>
       ${TRIAL_USER ? '<span class="demo-flag" title="เข้าด้วยอีเมลอย่างเดียว ยังไม่ใช่ Login จริง">โหมดทดลอง</span>' : ''}
       ${canReport() && !isOp() ? `<button class="btn tb-cta desk-only" data-nav="new">${IC.plus}<span>แจ้งซ่อม</span></button>` : ''}
@@ -421,9 +419,13 @@ function render() {
       <div class="who desk-only">${avatar(S.me.email)}<span class="nm"><b>${esc(S.me.full_name || S.me.email)}</b><small>${esc(roleText(S.me))}</small></span></div>
       <button class="iconbtn ghosty desk-only" id="logout" title="ออกจากระบบ" aria-label="ออกจากระบบ">${IC.out}</button>
     </header>
+    <div class="frame">
+    <nav class="side tnav desk-only" aria-label="เมนูหลัก">${cs.map(c => `${c[0] === 'op' ? '' : `<p class="side-g">${c[1]}</p>`}${c[2].map(it => `<button ${navAttr(it)} class="sn ${itemOn(it) ? 'on' : ''}" title="${esc(it[2])}">${IC[NAV_ICON[it[0]]] || ''}<span>${it[1]}</span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`).join('')}`).join('')}</nav>
+    <div class="content">
     <div class="crumbs desk-only">${back ? `<button class="btn ghost sm" data-nav="${backTo}">${IC.back}<span>กลับ</span></button>` : ''}<span>${cc[1]}</span><span aria-hidden="true">›</span><b>${page}</b>${back ? `<span class="sub">${sub}</span>` : ''}<span class="sp"></span><span class="sub">${esc(C.APP_NAME)}${window.APP_VERSION ? ' · v' + esc(window.APP_VERSION) : ''}</span></div>
     ${!back && cc[2].length > 1 ? `<nav class="subnav mob-only" aria-label="${cc[1]}">${cc[2].map(it => `<button ${navAttr(it)} class="chip ${itemOn(it) ? 'on' : ''}">${it[1]}${it[3] ? ` <span class="tn">${it[3]}</span>` : ''}</button>`).join('')}</nav>` : ''}
     <main class="main" id="main">${VIEWS[S.view]()}</main>
+    </div></div>
   </div>
   <nav class="bnav ${isOp() ? (D.hasMap ? 'op op4' : 'op') : ''}" aria-label="เมนูหลัก">
     ${isOp() ? `<button data-nav="home" class="${navOn('home') ? 'on' : ''}">${IC.home}<span>หน้าหลัก</span></button>${D.hasMap ? `<button data-nav="map" class="${navOn('map') ? 'on' : ''}">${IC.map}<span>แผนผัง</span></button>` : ''}<button data-scanqr class="fabw" aria-label="สแกน QR ที่เครื่อง"><span class="fab">${IC.qr}</span><span>สแกน</span></button>`
@@ -440,8 +442,6 @@ function moreSheet() {
   $$('#modal [data-nav]').forEach(b => b.onclick = () => { closeModal(); goNav(b); });
   $('#logout2').onclick = async () => { closeModal(); await logout(); S.view = 'home'; renderLogin(); };
 }
-// ปิดเมนู dropdown เมื่อกดที่อื่น
-document.addEventListener('click', e => { if (!e.target.closest('.tnav')) $$('.tnav details[open]').forEach(d => d.open = false); });
 // ไปหน้าตามปุ่มเมนู (รองรับปุ่มที่เปิดแท็บย่อย เช่น แบบฟอร์ม Checklist)
 function goNav(b) {
   if (b.dataset.navtab) { const [g, k] = b.dataset.navtab.split(':'); S.tab[g] = k; }
@@ -3287,12 +3287,6 @@ function closeModal() { $('#modal')?.remove(); }
 /* ---------- bind ---------- */
 function bind() {
   $$('[data-nav]').forEach(b => b.onclick = e => { e.preventDefault(); goNav(b); });
-  $$('.tnav details').forEach(d => {
-    d.ontoggle = () => { if (d.open) $$('.tnav details').forEach(o => { if (o !== d) o.open = false; }); };
-    // เปิดเมนูหนึ่งอยู่แล้วเลื่อนเมาส์ไปหมวดอื่น = สลับเมนูให้เลย
-    d.querySelector('summary').onmouseenter = () => { if (!d.open && $('.tnav details[open]')) d.open = true; };
-  });
-  $$('.tnav .tn-b[data-nav]').forEach(b => b.onmouseenter = () => $$('.tnav details[open]').forEach(o => o.open = false));
   $$('[data-open]').forEach(r => r.onclick = e => { e.preventDefault(); if (r.dataset.goact) S.goAct = true; openDetail(r.dataset.open); });
   $$('[data-hometab]').forEach(b => b.onclick = () => { S.tab.home = b.dataset.hometab; render(); $('#homeTasks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
   if (S.goAct && S.view === 'detail') { const a = $('.box.action'); if (a) { S.goAct = false; setTimeout(() => a.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); } }
@@ -3390,6 +3384,16 @@ function bind() {
   $('#uImport') && ($('#uImport').onchange = e => { const f = e.target.files[0]; if (f) importUsers(f); e.target.value = ''; });
   $('#logout') && ($('#logout').onclick = async () => { await logout(); S.view = 'home'; renderLogin(); });
   $('#themeBtn') && ($('#themeBtn').onclick = cycleTheme);
+  const tbs = $('#tbSearch');
+  if (tbs) tbs.onkeydown = tbs.onchange = e => {
+    if (e.type === 'keydown' && e.key !== 'Enter') return;
+    const v = tbs.value.trim(); if (!v) return;
+    const no = resolveNo(v) || (D.machines.find(m => m.machine_no.toLowerCase() === v.toLowerCase()) || {}).machine_no;
+    if (no) return openScan(no);
+    if (e.type !== 'keydown') return;
+    if (isOp()) return toast('ไม่พบเครื่อง ' + v);
+    S.mq = v; S.view = 'machine'; render(); window.scrollTo(0, 0);
+  };
   $('#moreBtn') && ($('#moreBtn').onclick = moreSheet);
   $$('[data-scanqr]').forEach(b => b.onclick = openScanner);
   $('#refresh').onclick = () => { reload(); toast('รีเฟรชข้อมูลแล้ว'); };
