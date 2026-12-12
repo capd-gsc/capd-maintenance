@@ -3394,9 +3394,11 @@ function svgControl(id, ser, lsl, usl, unit) {
   const Y = x => y0 - h * (x - lo) / (hi - lo), X = i => L + (n === 1 ? w / 2 : w * i / (n - 1));
   let s = svgOpen(id, W, H, 'แผนภูมิควบคุม');
   for (let i = 0; i <= 4; i++) { const val = lo + (hi - lo) * i / 4; s += `<line x1="${L}" x2="${L + w}" y1="${Y(val)}" y2="${Y(val)}" stroke="currentColor" stroke-opacity=".1"/>` + svgT(L - 6, Y(val) + 4, qfmt(val, 2), 'text-anchor="end" font-size="11"'); }
-  const hl = (y, c, dash, lbl) => `<line x1="${L}" x2="${L + w}" y1="${Y(y)}" y2="${Y(y)}" stroke="${c}" stroke-width="1.6" ${dash ? `stroke-dasharray="${dash}"` : ''}/>` + svgT(L + w + 4, Y(y) + 4, `${lbl} ${qfmt(y, 2)}`, `fill="${c}" font-size="11"`);
-  s += hl(mean, QC_C.ok, '', 'CL') + hl(ucl, QC_C.bad, '6 4', 'UCL') + hl(lcl, QC_C.bad, '6 4', 'LCL');
-  if (usl != null) s += hl(usl, QC_C.spec, '2 3', 'USL'); if (lsl != null) s += hl(lsl, QC_C.spec, '2 3', 'LSL');
+  const lines = [[mean, QC_C.ok, '', 'CL'], [ucl, QC_C.bad, '6 4', 'UCL'], [lcl, QC_C.bad, '6 4', 'LCL'], ...(usl != null ? [[usl, QC_C.spec, '2 3', 'USL']] : []), ...(lsl != null ? [[lsl, QC_C.spec, '2 3', 'LSL']] : [])];
+  // ป้ายชื่อเส้นด้านขวา: เลื่อนไม่ให้ทับกันเมื่อค่าใกล้กัน
+  const lab = lines.map(l => ({ l, y: Y(l[0]) + 4 })).sort((a, b) => a.y - b.y); lab.forEach((o, i) => { if (i && o.y - lab[i - 1].y < 13) o.y = lab[i - 1].y + 13; });
+  lines.forEach(([y, c, dash]) => { s += `<line x1="${L}" x2="${L + w}" y1="${Y(y)}" y2="${Y(y)}" stroke="${c}" stroke-width="1.6" ${dash ? `stroke-dasharray="${dash}"` : ''}/>`; });
+  lab.forEach(({ l, y }) => { s += svgT(L + w + 4, y, `${l[3]} ${qfmt(l[0], 2)}`, `fill="${l[1]}" font-size="11"`); });
   s += `<polyline points="${ser.map((p, i) => `${X(i)},${Y(p.v)}`).join(' ')}" fill="none" stroke="${QC_C.bar}" stroke-width="1.8"/>`;
   let out = 0, oos = 0;
   ser.forEach((p, i) => { const oc = p.v > ucl || p.v < lcl, os = (usl != null && p.v > usl) || (lsl != null && p.v < lsl); if (oc) out++; if (os) oos++; s += `<circle cx="${X(i)}" cy="${Y(p.v)}" r="${oc || os ? 5 : 3.5}" fill="${oc || os ? QC_C.bad : QC_C.bar}"><title>${dmy(p.d)}: ${p.v} ${esc(unit)}</title></circle>`; });
