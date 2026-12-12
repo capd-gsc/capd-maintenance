@@ -1127,3 +1127,20 @@ details.more .mi.bad-t{color:var(--bad)}
 /* ตัวกรองแผน PM / CAL */
 .cal-f select.inp{width:auto;max-width:220px}
 @media (max-width:820px){.cal-f{flex-wrap:wrap}.cal-f .sp{display:none}.cal-f select.inp{flex:1 1 140px;max-width:none}.cal-f input.search{flex:1 1 100%}}
+
+/* ===================== QCC · QC 7 Tools ===================== */
+.qc-f .qc-d{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;color:var(--muted)}
+.qc-f input[type=date]{padding:6px 8px}
+.qc-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:16px 18px;margin-bottom:16px;min-width:0}
+.qc-h{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.qc-h h2{font-size:17px;margin:0}
+.qc-h .sub{margin:2px 0 0}
+.qc-n{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--p);color:var(--p-ink);font-weight:700;font-family:var(--f-display)}
+.qc-ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+.qc-ctl select.inp{max-width:100%}
+.qc-sep{width:1px;height:22px;background:var(--line-2);margin:0 4px}
+.qc-svg{display:block;width:100%;height:auto;max-width:900px;color:var(--ink);overflow:visible}
+.qc-note{font-size:13.5px;color:var(--muted);margin:8px 0 0}
+.qc-tbl td,.qc-tbl th{padding:7px 10px}
+.tally{display:inline-block;min-width:24px;padding:0 6px;border-radius:6px;background:var(--p-soft);font-weight:700}
+@media (max-width:820px){.qc-card{padding:14px}.qc-sep{display:none}.qc-f{flex-wrap:wrap}.qc-f .sp{display:none}.qc-f select.inp{flex:1 1 100%}}

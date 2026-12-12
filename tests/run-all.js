@@ -28,6 +28,7 @@ const SUITES = [
   { name: '18-check-frequency', mode: 'trial' },
   { name: '19-admin-excel', mode: 'trial' },
   { name: '20-cal-filter', mode: 'trial' },
+  { name: '21-qcc', mode: 'trial' },
   { name: '13-upgrade-legacy-db', mode: 'upgrade' },
   { name: '12-parts-purchase', mode: 'upgrade', label: '12-parts (after upgrade)' }
 ];

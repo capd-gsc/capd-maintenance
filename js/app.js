@@ -387,7 +387,7 @@ async function enter(session) {
 }
 
 /* =================== SHELL =================== */
-const NAV_ICON = { dash: 'report', vendors: 'user', map: 'map', checks: 'approve', home: 'home', new: 'new', list: 'list', approve: 'approve', flow: 'flow', machine: 'machine', parts: 'parts', cal: 'cal', docs: 'docs', report: 'report', admin: 'admin' };
+const NAV_ICON = { qcc: 'report', dash: 'report', vendors: 'user', map: 'map', checks: 'approve', home: 'home', new: 'new', list: 'list', approve: 'approve', flow: 'flow', machine: 'machine', parts: 'parts', cal: 'cal', docs: 'docs', report: 'report', admin: 'admin' };
 // เมนูหลัก 5 หมวด (แถบบนคอม · แถบล่างมือถือ) · item: [view, ชื่อ, คำอธิบาย, ตัวเลข, แท็บ 'group:key']
 const apprCount = () => D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
 function cats() {
@@ -399,7 +399,7 @@ function cats() {
     ['plan', 'แผนบำรุงรักษา', [['cal', 'แผน PM / CAL', 'ปฏิทิน · พิมพ์ Tag · แผนรายปี', myReminders().length], ck ? ['checks', 'ตรวจเครื่องประจำวัน', 'Checklist ก่อนใช้งาน', isFD() ? ckNgToday() : 0, 'ck:today'] : null, D.hasMap ? ['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจวันนี้'] : null]],
     ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], D.hasParts ? ['vendors', 'Vendor', 'ผู้ขาย · ผู้รับเหมา'] : null]],
     ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
-    ['report', 'รายงาน', [['report', 'รายงานและสรุป', 'MTTR · Downtime · ค่าซ่อม · Export']]]
+    ['report', 'รายงาน', [['report', 'รายงานและสรุป', 'MTTR · Downtime · ค่าซ่อม · Export'], ['qcc', 'QCC · QC 7 Tools', 'พาเรโต · ก้างปลา · Control chart']]]
   ].map(([k, l, it]) => [k, l, it.filter(Boolean)]);
 }
 const itemOn = it => S.view === it[0] && (!it[4] || (S.tab[it[4].split(':')[0]] || 'today') === it[4].split(':')[1]);
@@ -411,7 +411,7 @@ function curCat() {
 }
 const catBadge = c => c[2].reduce((a, it) => a + (it[3] || 0), 0);
 const navAttr = it => `data-nav="${it[0]}"${it[4] ? ` data-navtab="${it[4]}"` : ''}`;
-const CRUMBS = { map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
+const CRUMBS = { qcc: 'QCC · QC 7 Tools', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
 const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (['scan', 'vendors'].includes(S.view) && k === 'machine');
 function render() {
   if (!S.me) return renderLogin();
@@ -806,6 +806,7 @@ const VIEWS = {
   },
 
   checks() { return ckPage(); },
+  qcc() { return qccPage(); },
   map() { return mapPage(); },
   docs() {
     const kinds = ['all', ...new Set(D.docs.map(d => d.kind))];
@@ -3304,6 +3305,295 @@ function deleteForm(q) {
 function modal(html, cls = '') { closeModal(); const bg = document.createElement('div'); bg.className = 'modal-bg ' + cls; bg.id = 'modal'; bg.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`; bg.onclick = e => { if (e.target === bg || e.target.hasAttribute('data-close')) closeModal(); }; document.body.appendChild(bg); }
 function closeModal() { $('#modal')?.remove(); }
 
+/* =================== QCC · QC 7 Tools (กราฟจากข้อมูลจริงในระบบ) =================== */
+const QC = { from: '', to: '', m: '', runs: null, runsKey: '', loading: false, dim: 'symptom', met: 'count', hist: 'repair', cm: '', ci: '', data: {} };
+const QC_FB_KEY = 'capd-qcc-fishbone';
+const QC_CATS = ['คน (Man)', 'เครื่องจักร (Machine)', 'วิธีการ (Method)', 'วัสดุ (Material)', 'การวัด (Measurement)', 'สภาพแวดล้อม (Environment)'];
+const QC_C = { bar: '#3b74c4', line: '#e8730c', bad: '#d43c2f', ok: '#2f8f55', spec: '#9a6b00' };
+const ldate = x => { const d = new Date(x); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const qfmt = (v, d = 1) => Number(v || 0).toLocaleString('th-TH', { maximumFractionDigits: d });
+function qcRangeInit(back = 6) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - (back - 1)); QC.from = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`; QC.to = todayIso(); }
+const qcIn = x => { if (!x) return false; const s = ldate(x); return s >= QC.from && s <= QC.to; };
+const qcMonths = () => { const out = []; const d = new Date(QC.from + 'T00:00:00'); d.setDate(1); const end = QC.to.slice(0, 7); while (true) { const k = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; out.push(k); if (k >= end || out.length > 36) break; d.setMonth(d.getMonth() + 1); } return out; };
+const qcMonLbl = k => { const [y, m] = k.split('-'); return `${m}/${String(y).slice(2)}`; };
+function qcFb() { try { const v = JSON.parse(localStorage.getItem(QC_FB_KEY) || 'null'); if (v && v.cats) return v; } catch (e) {} return { problem: '', cats: Object.fromEntries(QC_CATS.map(c => [c, ''])) }; }
+async function qcLoad() {
+  if (!D.hasChecklist) { QC.runs = []; QC.runsKey = QC.from + '|' + QC.to; return; }
+  if (QC.loading) return; QC.loading = true;
+  const key = QC.from + '|' + QC.to;
+  try {
+    const e = new Date(QC.to + 'T00:00:00'); e.setDate(e.getDate() + 1);
+    const { data, error } = await sb.from('checklist_runs').select('machine_no,run_date,template_id,results,ng_count').gte('run_date', QC.from).lt('run_date', ldate(e)).order('run_date');
+    if (error) throw error; QC.runs = data;
+  } catch (e) { QC.runs = []; toast('โหลดผลตรวจเช็คไม่สำเร็จ: ' + (e.message || e)); }
+  finally { QC.runsKey = key; QC.loading = false; }
+  if (S.view === 'qcc') render();
+}
+// ---------- SVG helpers (สีกำหนดตรง ๆ เพื่อให้ดาวน์โหลด PNG ได้เหมือนบนจอ) ----------
+const svgT = (x, y, t, o = '') => `<text x="${x}" y="${y}" fill="currentColor" font-size="12" ${o}>${esc(t)}</text>`;
+const svgOpen = (id, w, h, label) => `<svg id="${id}" class="qc-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}" font-family="Sarabun, 'IBM Plex Sans Thai', sans-serif">`;
+const niceInt = v => Math.max(4, Math.ceil(v / 4) * 4);   // แกนจำนวนนับ: ขีดเป็นเลขเต็ม
+const niceMax = v => { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; };
+const cut = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+function yAxis(x0, y0, h, max, w, fmtF = v => qfmt(v)) {
+  let s = '';
+  for (let i = 0; i <= 4; i++) { const v = max * i / 4, y = y0 - h * i / 4; s += `<line x1="${x0}" x2="${x0 + w}" y1="${y}" y2="${y}" stroke="currentColor" stroke-opacity=".12"/>` + svgT(x0 - 6, y + 4, fmtF(v), 'text-anchor="end"'); }
+  return s;
+}
+function svgPareto(id, rows, unit, ints) {
+  const W = 760, H = 330, L = 56, R = 48, T = 34, B = 78, w = W - L - R, h = H - T - B, y0 = T + h;
+  const tot = rows.reduce((a, r) => a + r.v, 0) || 1, mx = (ints ? niceInt : niceMax)(Math.max(...rows.map(r => r.v), 1)), bw = w / rows.length;
+  let cum = 0, pts = [], s = svgOpen(id, W, H, 'แผนภูมิพาเรโต') + yAxis(L, y0, h, mx, w);
+  for (let i = 0; i <= 4; i++) s += svgT(L + w + 6, y0 - h * i / 4 + 4, `${i * 25}%`);
+  rows.forEach((r, i) => {
+    const bh = h * r.v / mx, x = L + i * bw; cum += r.v; const cy = y0 - h * cum / tot; pts.push([x + bw / 2, cy]);
+    s += `<rect x="${x + bw * .12}" y="${y0 - bh}" width="${bw * .76}" height="${bh}" fill="${QC_C.bar}"><title>${esc(r.k)}: ${qfmt(r.v)} ${unit}</title></rect>`;
+    s += svgT(x + bw / 2, y0 - bh - 4, qfmt(r.v), 'text-anchor="middle" font-size="11"');
+    s += `<text transform="translate(${x + bw / 2},${y0 + 12}) rotate(-35)" fill="currentColor" font-size="11" text-anchor="end">${esc(cut(r.k, 16))}</text>`;
+  });
+  const y80 = y0 - h * .8;
+  s += `<line x1="${L}" x2="${L + w}" y1="${y80}" y2="${y80}" stroke="${QC_C.bad}" stroke-dasharray="5 4"/>` + svgT(L + w - 4, y80 - 4, '80%', `text-anchor="end" fill="${QC_C.bad}"`);
+  s += `<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${QC_C.line}" stroke-width="2.2"/>` + pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="${QC_C.line}"/>`).join('');
+  s += `<line x1="${L}" x2="${L + w}" y1="${y0}" y2="${y0}" stroke="currentColor" stroke-opacity=".5"/>` + svgT(8, 12, unit, 'font-size="11"') + svgT(W - 8, 12, 'สะสม %', 'font-size="11" text-anchor="end"');
+  return s + '</svg>';
+}
+function svgHist(id, vals, unit) {
+  const W = 760, H = 300, L = 56, R = 16, T = 34, B = 48, w = W - L - R, h = H - T - B, y0 = T + h;
+  const n = vals.length, k = Math.max(3, Math.min(14, Math.ceil(Math.log2(n) + 1))), lo = Math.min(...vals), hi = Math.max(...vals), step = (hi - lo) / k || 1;
+  const bins = Array.from({ length: k }, (_, i) => ({ a: lo + i * step, b: lo + (i + 1) * step, n: 0 }));
+  vals.forEach(v => { bins[Math.min(k - 1, Math.floor((v - lo) / step))].n++; });
+  const mx = niceInt(Math.max(...bins.map(b => b.n))), bw = w / k;
+  let s = svgOpen(id, W, H, 'ฮิสโตแกรม') + yAxis(L, y0, h, mx, w, v => qfmt(v, 0));
+  bins.forEach((b, i) => { const bh = h * b.n / mx, x = L + i * bw; s += `<rect x="${x + 1}" y="${y0 - bh}" width="${bw - 2}" height="${bh}" fill="${QC_C.bar}"><title>${qfmt(b.a)}–${qfmt(b.b)} ${unit}: ${b.n}</title></rect>${b.n ? svgT(x + bw / 2, y0 - bh - 4, b.n, 'text-anchor="middle" font-size="11"') : ''}`; s += svgT(x, y0 + 16, qfmt(b.a), 'font-size="10.5" text-anchor="middle"'); });
+  s += svgT(L + w, y0 + 16, qfmt(hi), 'font-size="10.5" text-anchor="middle"');
+  const mean = vals.reduce((a, v) => a + v, 0) / n, mxv = L + w * (mean - lo) / ((hi - lo) || 1);
+  s += `<line x1="${mxv}" x2="${mxv}" y1="${T}" y2="${y0}" stroke="${QC_C.line}" stroke-width="2" stroke-dasharray="5 4"/>` + svgT(mxv, T - 10, `เฉลี่ย ${qfmt(mean)}`, `fill="${QC_C.line}" text-anchor="middle"`);
+  s += `<line x1="${L}" x2="${L + w}" y1="${y0}" y2="${y0}" stroke="currentColor" stroke-opacity=".5"/>` + svgT(L + w / 2, H - 6, unit, 'text-anchor="middle" font-size="11"') + svgT(8, 12, 'จำนวนงาน', 'font-size="11"');
+  return { svg: s + '</svg>', bins, mean };
+}
+function svgScatter(id, pts, xl, yl) {
+  const W = 760, H = 320, L = 56, R = 20, T = 34, B = 50, w = W - L - R, h = H - T - B, y0 = T + h;
+  const mxx = niceInt(Math.max(...pts.map(p => p.x), 1)), mxy = niceInt(Math.max(...pts.map(p => p.y), 1));
+  let s = svgOpen(id, W, H, 'ผังการกระจาย') + yAxis(L, y0, h, mxy, w, v => qfmt(v, 0));
+  for (let i = 0; i <= 4; i++) s += svgT(L + w * i / 4, y0 + 16, qfmt(mxx * i / 4, 0), 'text-anchor="middle" font-size="11"');
+  const n = pts.length, mx = pts.reduce((a, p) => a + p.x, 0) / n, my = pts.reduce((a, p) => a + p.y, 0) / n;
+  const sxy = pts.reduce((a, p) => a + (p.x - mx) * (p.y - my), 0), sxx = pts.reduce((a, p) => a + (p.x - mx) ** 2, 0), syy = pts.reduce((a, p) => a + (p.y - my) ** 2, 0);
+  const r = sxx && syy ? sxy / Math.sqrt(sxx * syy) : 0;
+  if (sxx) { const b = sxy / sxx, a = my - b * mx, f = x => y0 - h * Math.max(0, Math.min(mxy, a + b * x)) / mxy; s += `<line x1="${L}" y1="${f(0)}" x2="${L + w}" y2="${f(mxx)}" stroke="${QC_C.line}" stroke-width="2" stroke-dasharray="6 4"/>`; }
+  pts.forEach(p => { s += `<circle cx="${L + w * p.x / mxx}" cy="${y0 - h * p.y / mxy}" r="5.5" fill="${QC_C.bar}" fill-opacity=".75"><title>${esc(p.label)}: ${p.x}, ${p.y}</title></circle>`; });
+  s += `<line x1="${L}" x2="${L + w}" y1="${y0}" y2="${y0}" stroke="currentColor" stroke-opacity=".5"/>` + svgT(L + w / 2, H - 6, xl, 'text-anchor="middle" font-size="11"') + svgT(8, 12, yl, 'font-size="11"');
+  return { svg: s + '</svg>', r };
+}
+function svgControl(id, ser, lsl, usl, unit) {
+  const W = 760, H = 320, L = 56, R = 70, T = 34, B = 48, w = W - L - R, h = H - T - B, y0 = T + h;
+  const v = ser.map(p => p.v), n = v.length, mean = v.reduce((a, x) => a + x, 0) / n;
+  const mr = v.slice(1).map((x, i) => Math.abs(x - v[i])), mrb = mr.length ? mr.reduce((a, x) => a + x, 0) / mr.length : 0;
+  const ucl = mean + 2.66 * mrb, lcl = mean - 2.66 * mrb;
+  const all = [...v, ucl, lcl, ...(lsl != null ? [lsl] : []), ...(usl != null ? [usl] : [])];
+  let lo = Math.min(...all), hi = Math.max(...all); const pad0 = (hi - lo) * .12 || 1; lo -= pad0; hi += pad0;
+  const Y = x => y0 - h * (x - lo) / (hi - lo), X = i => L + (n === 1 ? w / 2 : w * i / (n - 1));
+  let s = svgOpen(id, W, H, 'แผนภูมิควบคุม');
+  for (let i = 0; i <= 4; i++) { const val = lo + (hi - lo) * i / 4; s += `<line x1="${L}" x2="${L + w}" y1="${Y(val)}" y2="${Y(val)}" stroke="currentColor" stroke-opacity=".1"/>` + svgT(L - 6, Y(val) + 4, qfmt(val, 2), 'text-anchor="end" font-size="11"'); }
+  const hl = (y, c, dash, lbl) => `<line x1="${L}" x2="${L + w}" y1="${Y(y)}" y2="${Y(y)}" stroke="${c}" stroke-width="1.6" ${dash ? `stroke-dasharray="${dash}"` : ''}/>` + svgT(L + w + 4, Y(y) + 4, `${lbl} ${qfmt(y, 2)}`, `fill="${c}" font-size="11"`);
+  s += hl(mean, QC_C.ok, '', 'CL') + hl(ucl, QC_C.bad, '6 4', 'UCL') + hl(lcl, QC_C.bad, '6 4', 'LCL');
+  if (usl != null) s += hl(usl, QC_C.spec, '2 3', 'USL'); if (lsl != null) s += hl(lsl, QC_C.spec, '2 3', 'LSL');
+  s += `<polyline points="${ser.map((p, i) => `${X(i)},${Y(p.v)}`).join(' ')}" fill="none" stroke="${QC_C.bar}" stroke-width="1.8"/>`;
+  let out = 0, oos = 0;
+  ser.forEach((p, i) => { const oc = p.v > ucl || p.v < lcl, os = (usl != null && p.v > usl) || (lsl != null && p.v < lsl); if (oc) out++; if (os) oos++; s += `<circle cx="${X(i)}" cy="${Y(p.v)}" r="${oc || os ? 5 : 3.5}" fill="${oc || os ? QC_C.bad : QC_C.bar}"><title>${dmy(p.d)}: ${p.v} ${esc(unit)}</title></circle>`; });
+  const every = Math.max(1, Math.ceil(n / 10));
+  ser.forEach((p, i) => { if (i % every === 0 || i === n - 1) s += svgT(X(i), y0 + 16, dmy(p.d).slice(0, 5), 'text-anchor="middle" font-size="10.5"'); });
+  s += svgT(8, 12, unit || 'ค่าที่วัด', 'font-size="11"');
+  return { svg: s + '</svg>', mean, ucl, lcl, out, oos, mrb };
+}
+function svgTrend(id, ms, bars, line, bl, ll) {
+  const W = 760, H = 300, L = 56, R = 56, T = 34, B = 40, w = W - L - R, h = H - T - B, y0 = T + h, bw = w / ms.length;
+  const mb = niceInt(Math.max(...bars, 1)), ml = niceMax(Math.max(...line, 1));
+  let s = svgOpen(id, W, H, 'กราฟแนวโน้มรายเดือน') + yAxis(L, y0, h, mb, w, x => qfmt(x, 0));
+  for (let i = 0; i <= 4; i++) s += svgT(L + w + 6, y0 - h * i / 4 + 4, qfmt(ml * i / 4, 0), `fill="${QC_C.line}" font-size="11"`);
+  ms.forEach((k, i) => { const bh = h * bars[i] / mb, x = L + i * bw; s += `<rect x="${x + bw * .2}" y="${y0 - bh}" width="${bw * .6}" height="${bh}" fill="${QC_C.bar}"><title>${qcMonLbl(k)}: ${bars[i]}</title></rect>` + svgT(x + bw / 2, y0 + 16, qcMonLbl(k), 'text-anchor="middle" font-size="11"'); });
+  s += `<polyline points="${line.map((v, i) => `${L + i * bw + bw / 2},${y0 - h * v / ml}`).join(' ')}" fill="none" stroke="${QC_C.line}" stroke-width="2.2"/>` + line.map((v, i) => `<circle cx="${L + i * bw + bw / 2}" cy="${y0 - h * v / ml}" r="3.5" fill="${QC_C.line}"><title>${qcMonLbl(ms[i])}: ${qfmt(v)}</title></circle>`).join('');
+  s += `<line x1="${L}" x2="${L + w}" y1="${y0}" y2="${y0}" stroke="currentColor" stroke-opacity=".5"/>` + svgT(8, 12, bl, 'font-size="11"') + svgT(W - 8, 12, ll, `font-size="11" text-anchor="end" fill="${QC_C.line}"`);
+  return s + '</svg>';
+}
+function svgFishbone(id, fb) {
+  const W = 960, H = 440, sy = H / 2, hx = 760, xs = [150, 360, 570];
+  let s = svgOpen(id, W, H, 'ผังก้างปลา') + `<line x1="40" y1="${sy}" x2="${hx}" y2="${sy}" stroke="currentColor" stroke-width="3"/>`;
+  s += `<rect x="${hx}" y="${sy - 46}" width="190" height="92" rx="8" fill="none" stroke="${QC_C.bad}" stroke-width="2"/>`;
+  const pl = (fb.problem || 'ปัญหา (หัวปลา)').match(/.{1,16}/g).slice(0, 4);
+  pl.forEach((t, i) => { s += svgT(hx + 95, sy - (pl.length - 1) * 9 + i * 18 + 4, t, 'text-anchor="middle" font-size="14" font-weight="600"'); });
+  QC_CATS.forEach((c, i) => {
+    const top = i < 3, x = xs[i % 3], ey = top ? 40 : H - 40, ex = x - 90;
+    s += `<line x1="${ex}" y1="${ey}" x2="${x + 60}" y2="${sy}" stroke="currentColor" stroke-width="2"/>`;
+    s += svgT(ex - 4, top ? ey - 10 : ey + 22, c, `font-size="13.5" font-weight="700" fill="${QC_C.bar}"`);
+    const causes = String(fb.cats[c] || '').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 5);
+    causes.forEach((t, j) => { const f = (j + 1) / 6, px = ex + (x + 60 - ex) * f, py = ey + (sy - ey) * f; s += `<line x1="${px}" y1="${py}" x2="${px + 70}" y2="${py}" stroke="currentColor" stroke-opacity=".5"/>` + svgT(px + 74, py + 4, cut(t, 18), 'font-size="11.5"'); });
+  });
+  return s + '</svg>';
+}
+// ---------- ดาวน์โหลด PNG ----------
+function qcPng(id, name) {
+  const svg = document.getElementById(id); if (!svg) return;
+  const vb = svg.viewBox.baseVal, w = vb.width, h = vb.height, c = svg.cloneNode(true);
+  c.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); c.setAttribute('width', w * 2); c.setAttribute('height', h * 2); c.setAttribute('style', 'color:#1f2937');
+  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); bg.setAttribute('width', w); bg.setAttribute('height', h); bg.setAttribute('fill', '#ffffff'); c.insertBefore(bg, c.firstChild);
+  const img = new Image();
+  img.onload = () => { const cv = document.createElement('canvas'); cv.width = w * 2; cv.height = h * 2; cv.getContext('2d').drawImage(img, 0, 0); cv.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name + '.png'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 3000); }); };
+  img.onerror = () => toast('สร้างรูปไม่สำเร็จ');
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(c));
+}
+function qcExcel() {
+  if (!window.XLSX) return toast('ยังโหลดตัวสร้าง Excel ไม่เสร็จ ลองอีกครั้ง');
+  const wb = XLSX.utils.book_new(), add = (rows, n) => { if (rows && rows.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), n); };
+  const d = QC.data;
+  add([{ 'ช่วงข้อมูล': `${dmy(QC.from)} – ${dmy(QC.to)}`, 'เครื่อง': QC.m || 'ทุกเครื่อง', ...d.kpi }], 'สรุป');
+  add(d.check, '1 ใบตรวจสอบ-งานซ่อม'); add(d.checkNg, '1 ใบตรวจสอบ-NG'); add(d.pareto, '2 พาเรโต');
+  add(QC_CATS.flatMap(c => String(qcFb().cats[c] || '').split('\n').map(x => x.trim()).filter(Boolean).map(x => ({ 'ปัญหา': qcFb().problem, 'กลุ่มสาเหตุ': c, 'สาเหตุ': x }))), '3 ก้างปลา');
+  add(d.hist, '4 ฮิสโตแกรม'); add(d.scatter, '5 ผังการกระจาย'); add(d.control, '6 แผนภูมิควบคุม'); add(d.trend, '7 กราฟรายเดือน');
+  XLSX.writeFile(wb, `CAPD-QCC-${QC.from}-${QC.to}.xlsx`);
+}
+function qcFbEdit() {
+  const fb = qcFb();
+  modal(`<div class="h-row" style="margin-bottom:8px"><h2 style="margin:0;flex:1">ผังก้างปลา (6M)</h2><button class="btn ghost" data-close>ปิด</button></div>
+    <p class="sub" style="margin-top:0">พิมพ์สาเหตุทีละบรรทัด (แสดงได้กลุ่มละ 5 ข้อ) · บันทึกไว้ในเครื่องนี้เท่านั้น ใช้ Export Excel / PNG เพื่อแชร์</p>
+    <div class="form"><div class="field"><label for="fbP">ปัญหา (หัวปลา)</label><input id="fbP" class="inp" maxlength="64" value="${esc(fb.problem)}" placeholder="เช่น PM / CAL เกินกำหนด"></div>
+    ${QC_CATS.map((c, i) => `<div class="field"><label for="fbC${i}">${c}</label><textarea id="fbC${i}" class="inp" rows="3">${esc(fb.cats[c] || '')}</textarea></div>`).join('')}</div>
+    <div class="btns" style="margin-top:10px"><button class="btn" id="fbSave">บันทึก</button><button class="btn ghost" id="fbClr">ล้างทั้งหมด</button></div>`);
+  $('#fbSave').onclick = () => { const v = { problem: $('#fbP').value.trim(), cats: Object.fromEntries(QC_CATS.map((c, i) => [c, $('#fbC' + i).value])) }; try { localStorage.setItem(QC_FB_KEY, JSON.stringify(v)); } catch (e) { return toast('บันทึกในเบราว์เซอร์นี้ไม่ได้'); } closeModal(); render(); };
+  $('#fbClr').onclick = () => { try { localStorage.removeItem(QC_FB_KEY); } catch (e) {} closeModal(); render(); };
+}
+// ---------- หน้า QCC ----------
+function qccPage() {
+  if (!QC.from) qcRangeInit(6);
+  if (QC.runsKey !== QC.from + '|' + QC.to && !QC.loading) setTimeout(qcLoad, 0);
+  const runsOk = QC.runsKey === QC.from + '|' + QC.to && QC.runs;
+  const inM = q => !QC.m || q.machine_no === QC.m;
+  const rep = D.requests.filter(q => !['pmcal', 'purchase'].includes(q.job_type) && q.status !== 'cancelled' && inM(q) && qcIn(q.created_at));
+  const runs = runsOk ? QC.runs.filter(inM) : [];
+  const ms = qcMonths(), mk = x => ldate(x).slice(0, 7);
+  const hrs = (a, b) => (new Date(b) - new Date(a)) / 36e5;
+  const repT = rep.filter(q => q.start_at && q.end_at).map(q => hrs(q.start_at, q.end_at)).filter(x => x >= 0);
+  const respT = rep.filter(q => q.start_at).map(q => hrs(q.created_at, q.start_at)).filter(x => x >= 0);
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  const pmc = D.requests.filter(q => q.job_type === 'pmcal' && q.status === 'closed' && q.end_at && q.due_date && inM(q) && qcIn(q.end_at));
+  const pmOn = pmc.filter(q => ldate(q.end_at) <= q.due_date).length;
+  const ckMs = D.machines.filter(m => m.checklist_template && m.status !== 'Inactive' && inM(m)).length;
+  const days = Math.max(1, Math.round((new Date(QC.to) - new Date(QC.from)) / 864e5) + 1);
+  const kpi = { 'ใบงานซ่อม': rep.length, 'Downtime (ชม.)': +(rep.reduce((a, q) => a + (q.downtime_min || 0), 0) / 60).toFixed(1), 'MTTR (ชม./งาน)': +avg(repT).toFixed(2), 'เวลารอรับงานเฉลี่ย (ชม.)': +avg(respT).toFixed(2), 'PM/CAL ปิดตรงเวลา (%)': pmc.length ? Math.round(pmOn / pmc.length * 100) : null, 'ตรวจเช็คครบ (%)': runsOk && ckMs ? Math.min(100, Math.round(runs.length / (ckMs * days) * 100)) : null };
+  QC.data = { kpi };
+  const card = (n, title, desc, body, png, extra = '') => `<section class="qc-card" id="qc${n}"><div class="qc-h"><span class="qc-n">${n}</span><div><h2>${title}</h2><p class="sub">${desc}</p></div><span class="sp"></span>${extra}${png ? `<button class="btn ghost sm" data-qcpng="${png}">ดาวน์โหลด PNG</button>` : ''}</div>${body}</section>`;
+  const empty = t => `<div class="empty">${t}</div>`, wait = '<div class="loading">กำลังโหลดผลตรวจเช็ค…</div>';
+  const chips = (attr, cur, opts) => opts.map(([k, l]) => `<button class="chip ${cur === k ? 'on' : ''}" ${attr}="${k}">${l}</button>`).join('');
+
+  // 1. ใบตรวจสอบ
+  const byM = {}; rep.forEach(q => { (byM[q.machine_no] = byM[q.machine_no] || {})[mk(q.created_at)] = (byM[q.machine_no][mk(q.created_at)] || 0) + 1; });
+  const topM = Object.entries(byM).map(([k, o]) => [k, o, Object.values(o).reduce((a, b) => a + b, 0)]).sort((a, b) => b[2] - a[2]).slice(0, 15);
+  QC.data.check = topM.map(([k, o, t]) => ({ 'Machine number': k, 'ชื่อเครื่อง': M(k).machine_name || '', ...Object.fromEntries(ms.map(x => [qcMonLbl(x), o[x] || 0])), 'รวม': t }));
+  const ngC = {}; runs.forEach(r => (r.results || []).forEach(x => { if (x.ok === false) { const k = x.t; ngC[k] = ngC[k] || { n: 0, m: new Set() }; ngC[k].n++; ngC[k].m.add(r.machine_no); } }));
+  const ngRows = Object.entries(ngC).sort((a, b) => b[1].n - a[1].n).slice(0, 15);
+  QC.data.checkNg = ngRows.map(([t, o]) => ({ 'หัวข้อตรวจ': t, 'จำนวนครั้งที่ NG': o.n, 'เครื่อง': [...o.m].join(', ') }));
+  const tCheck = (topM.length ? `<div class="tbl-wrap"><table class="qc-tbl"><thead><tr><th>เครื่อง</th>${ms.map(x => `<th class="num">${qcMonLbl(x)}</th>`).join('')}<th class="num">รวม</th></tr></thead><tbody>${topM.map(([k, o, t]) => `<tr><td><b class="mono">${esc(k)}</b> <span class="sub">${esc(cut(M(k).machine_name || '', 24))}</span></td>${ms.map(x => `<td class="num">${o[x] ? '<span class="tally">' + o[x] + '</span>' : '<span class="sub">·</span>'}</td>`).join('')}<td class="num"><b>${t}</b></td></tr>`).join('')}</tbody></table></div>` : empty('ไม่มีใบงานซ่อมในช่วงนี้'))
+    + `<h3 class="sec">หัวข้อตรวจเช็คประจำวันที่พบ NG บ่อย</h3>` + (!runsOk ? wait : ngRows.length ? `<div class="tbl-wrap"><table class="qc-tbl"><thead><tr><th>หัวข้อตรวจ</th><th class="num">NG (ครั้ง)</th><th>เครื่อง</th></tr></thead><tbody>${ngRows.map(([t, o]) => `<tr><td>${esc(t)}</td><td class="num"><b>${o.n}</b></td><td class="sub">${esc([...o.m].join(', '))}</td></tr>`).join('')}</tbody></table></div>` : empty('ไม่พบ NG ในช่วงนี้'));
+
+  // 2. พาเรโต
+  const DIMS = [['symptom', 'อาการเสีย'], ['root_cause', 'สาเหตุ'], ['machine', 'เครื่อง'], ['mtype', 'ประเภทเครื่อง']], METS = [['count', 'จำนวนครั้ง'], ['down', 'Downtime (ชม.)'], ['cost', 'ค่าซ่อม (บาท)']];
+  const keyOf = q => QC.dim === 'machine' ? q.machine_no : QC.dim === 'mtype' ? (M(q.machine_no).machine_type || 'ไม่ระบุ') : (String(q[QC.dim] || '').trim().replace(/\s+/g, ' ') || 'ไม่ระบุ');
+  const valOf = q => QC.met === 'down' ? (q.downtime_min || 0) / 60 : QC.met === 'cost' ? Number(q.cost_thb || 0) : 1;
+  const pg = {}, disp = {}; rep.forEach(q => { const k0 = keyOf(q), k = k0.toLowerCase(); disp[k] = disp[k] || k0; pg[k] = (pg[k] || 0) + valOf(q); });
+  let pr = Object.entries(pg).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k: disp[k], v }));
+  if (pr.length > 10) { const rest = pr.slice(9).reduce((a, r) => a + r.v, 0); pr = [...pr.slice(0, 9), { k: 'อื่น ๆ', v: rest }]; }
+  const pUnit = METS.find(x => x[0] === QC.met)[1], ptot = pr.reduce((a, r) => a + r.v, 0); let pc = 0;
+  QC.data.pareto = pr.map((r, i) => { pc += r.v; return { 'อันดับ': i + 1, [DIMS.find(x => x[0] === QC.dim)[1]]: r.k, [pUnit]: +r.v.toFixed(2), '%': +(r.v / ptot * 100).toFixed(1), 'สะสม %': +(pc / ptot * 100).toFixed(1) }; });
+  const p80 = QC.data.pareto.filter(r => r['สะสม %'] <= 80.0001).length || 1;
+  const tPareto = `<div class="qc-ctl">${chips('data-qcdim', QC.dim, DIMS)}<span class="qc-sep" aria-hidden="true"></span>${chips('data-qcmet', QC.met, METS)}</div>`
+    + (pr.length ? svgPareto('qcsPareto', pr, pUnit, QC.met === 'count') + `<p class="qc-note">${p80} รายการแรกคิดเป็นประมาณ 80% ของ ${pUnit} → ควรเลือกแก้ไขรายการเหล่านี้ก่อน</p>` : empty('ไม่มีข้อมูลในช่วงนี้'));
+
+  // 3. ก้างปลา
+  const fb = qcFb(), fbHas = fb.problem || QC_CATS.some(c => String(fb.cats[c] || '').trim());
+  const tFish = svgFishbone('qcsFish', fb) + (fbHas ? '' : `<p class="qc-note">กด "แก้ไขผังก้างปลา" เพื่อใส่ปัญหาและสาเหตุจากการระดมสมองของกลุ่ม (ใช้ผลจากพาเรโตเป็นหัวปลา)</p>`);
+
+  // 4. ฮิสโตแกรม
+  const HS = [['repair', 'เวลาซ่อม (เริ่ม → เสร็จ)'], ['resp', 'เวลารอรับงาน (แจ้ง → เริ่มซ่อม)'], ['down', 'Downtime ต่องาน']];
+  const hv = QC.hist === 'resp' ? respT : QC.hist === 'down' ? rep.filter(q => q.downtime_min > 0).map(q => q.downtime_min / 60) : repT;
+  let tHist = `<div class="qc-ctl">${chips('data-qchist', QC.hist, HS)}</div>`;
+  if (hv.length >= 3) { const hh = svgHist('qcsHist', hv, 'ชั่วโมง'), srt = [...hv].sort((a, b) => a - b), med = srt[Math.floor(srt.length / 2)]; QC.data.hist = hh.bins.map(b => ({ 'ช่วง (ชม.)': `${qfmt(b.a)} – ${qfmt(b.b)}`, 'จำนวนงาน': b.n })); tHist += hh.svg + `<p class="qc-note">n = ${hv.length} งาน · เฉลี่ย ${qfmt(hh.mean)} ชม. · มัธยฐาน ${qfmt(med)} ชม. · สูงสุด ${qfmt(srt[srt.length - 1])} ชม.</p>`; }
+  else tHist += empty('ต้องมีอย่างน้อย 3 งานที่มีเวลาครบในช่วงนี้');
+
+  // 5. ผังการกระจาย: NG จากตรวจประจำวัน กับ จำนวนครั้งที่เสีย (ต่อเครื่อง)
+  let tSc;
+  if (!runsOk) tSc = wait;
+  else {
+    const ng = {}, br = {}; runs.forEach(r => { ng[r.machine_no] = (ng[r.machine_no] || 0) + (r.ng_count || 0); }); rep.forEach(q => { br[q.machine_no] = (br[q.machine_no] || 0) + 1; });
+    const ks = [...new Set([...Object.keys(ng), ...Object.keys(br)])].filter(k => D.machines.some(m => m.machine_no === k && m.checklist_template));
+    const pts = ks.map(k => ({ label: k, x: ng[k] || 0, y: br[k] || 0 }));
+    QC.data.scatter = pts.map(p => ({ 'Machine number': p.label, 'NG จากตรวจประจำวัน': p.x, 'จำนวนครั้งที่แจ้งซ่อม': p.y }));
+    if (pts.length >= 3) { const sc = svgScatter('qcsScatter', pts, 'จำนวน NG จากการตรวจประจำวัน (ต่อเครื่อง)', 'จำนวนครั้งที่แจ้งซ่อม'); const a = Math.abs(sc.r); tSc = sc.svg + `<p class="qc-note">ค่าสหสัมพันธ์ r = ${sc.r.toFixed(2)} (${a >= .7 ? 'สัมพันธ์กันมาก' : a >= .4 ? 'สัมพันธ์กันปานกลาง' : 'สัมพันธ์กันน้อย'}) · ${pts.length} เครื่องที่มีแบบฟอร์มตรวจ</p>`; }
+    else tSc = empty('ต้องมีอย่างน้อย 3 เครื่องที่มีแบบฟอร์มตรวจและมีข้อมูลในช่วงนี้');
+  }
+
+  // 6. แผนภูมิควบคุม (I-MR) ของค่าที่วัดในใบตรวจ
+  let tCtl;
+  if (!runsOk) tCtl = wait;
+  else {
+    const num = {}; runs.forEach(r => (r.results || []).forEach(x => { if (x.k === 'num' && typeof x.v === 'number') { (num[r.machine_no] = num[r.machine_no] || {}); (num[r.machine_no][x.t] = num[r.machine_no][x.t] || []).push({ d: r.run_date, v: x.v, tpl: r.template_id }); } }));
+    const mlist = Object.keys(num).sort();
+    if (!mlist.length) tCtl = empty('ยังไม่มีหัวข้อตรวจแบบตัวเลขในช่วงนี้ (ตั้งหัวข้อเป็น "ตัวเลข" ในแบบฟอร์ม Checklist)');
+    else {
+      if (!num[QC.cm]) QC.cm = mlist[0];
+      const items = Object.keys(num[QC.cm]); if (!items.includes(QC.ci)) QC.ci = items[0];
+      const ser = num[QC.cm][QC.ci], ti = ((D.ckTpl || []).find(t => t.id === ser[ser.length - 1].tpl)?.items || []).find(i => i.t === QC.ci) || {};
+      tCtl = `<div class="qc-ctl"><label class="sr" for="qcCm">เครื่อง</label><select id="qcCm" class="inp">${mlist.map(k => `<option value="${esc(k)}" ${k === QC.cm ? 'selected' : ''}>${esc(k)} · ${esc(cut(M(k).machine_name || '', 22))}</option>`).join('')}</select>
+        <label class="sr" for="qcCi">หัวข้อ</label><select id="qcCi" class="inp">${items.map(t => `<option value="${esc(t)}" ${t === QC.ci ? 'selected' : ''}>${esc(cut(t, 48))}</option>`).join('')}</select></div>`;
+      if (ser.length >= 2) {
+        const cc = svgControl('qcsCtl', ser, ti.min ?? null, ti.max ?? null, ti.u || '');
+        QC.data.control = ser.map(p => ({ 'วันที่': dmy(p.d), 'Machine number': QC.cm, 'หัวข้อ': QC.ci, 'ค่าที่วัด': p.v, 'CL': +cc.mean.toFixed(3), 'UCL': +cc.ucl.toFixed(3), 'LCL': +cc.lcl.toFixed(3), 'LSL': ti.min ?? '', 'USL': ti.max ?? '' }));
+        tCtl += cc.svg + `<p class="qc-note">I-MR chart · n = ${ser.length} · CL ${qfmt(cc.mean, 2)} · UCL ${qfmt(cc.ucl, 2)} · LCL ${qfmt(cc.lcl, 2)} · <b class="${cc.out ? 'bad-t' : 'ok-t'}">หลุดเส้นควบคุม ${cc.out} จุด</b>${ti.min != null || ti.max != null ? ` · <b class="${cc.oos ? 'bad-t' : 'ok-t'}">หลุดเกณฑ์ ${cc.oos} จุด</b>` : ''}</p>`;
+      } else tCtl += empty('ต้องมีค่าที่วัดอย่างน้อย 2 วัน');
+    }
+  }
+
+  // 7. กราฟรายเดือน + แยกชั้นข้อมูล
+  const cnt = ms.map(x => rep.filter(q => mk(q.created_at) === x).length), dth = ms.map(x => +(rep.filter(q => mk(q.created_at) === x).reduce((a, q) => a + (q.downtime_min || 0), 0) / 60).toFixed(1));
+  const pmM = ms.map(x => { const a = pmc.filter(q => mk(q.end_at) === x); return a.length ? Math.round(a.filter(q => ldate(q.end_at) <= q.due_date).length / a.length * 100) : null; });
+  QC.data.trend = ms.map((x, i) => ({ 'เดือน': qcMonLbl(x), 'ใบงานซ่อม': cnt[i], 'Downtime (ชม.)': dth[i], 'PM/CAL ปิดตรงเวลา (%)': pmM[i] ?? '' }));
+  const urg = ['High', 'Medium', 'Low'], strat = urg.map(u => [u, ms.map(x => rep.filter(q => mk(q.created_at) === x && (q.urgency === u || (u === 'High' && q.urgency === 'Critical'))).length)]);
+  const tTrend = (rep.length || pmc.length ? svgTrend('qcsTrend', ms, cnt, dth, 'ใบงานซ่อม (แท่ง)', 'Downtime ชม. (เส้น)') : empty('ไม่มีข้อมูลในช่วงนี้'))
+    + `<h3 class="sec">แยกชั้นข้อมูล (Stratification)</h3><div class="tbl-wrap"><table class="qc-tbl"><thead><tr><th></th>${ms.map(x => `<th class="num">${qcMonLbl(x)}</th>`).join('')}</tr></thead><tbody>
+      ${strat.map(([u, a]) => `<tr><td>ความเร่งด่วน ${u}</td>${a.map(v => `<td class="num">${v || '<span class="sub">·</span>'}</td>`).join('')}</tr>`).join('')}
+      <tr><td>PM / CAL ปิดตรงเวลา</td>${pmM.map(v => `<td class="num">${v == null ? '<span class="sub">–</span>' : v + '%'}</td>`).join('')}</tr></tbody></table></div>`;
+
+  const mOpts = D.machines.filter(m => m.status !== 'Inactive').map(m => `<option value="${esc(m.machine_no)}" ${QC.m === m.machine_no ? 'selected' : ''}>${esc(m.machine_no)} · ${esc(cut(m.machine_name || '', 24))}</option>`).join('');
+  const tile = (l, v, u = '') => `<div class="tile"><b>${v == null ? '–' : qfmt(v, 2) + u}</b><span>${l}</span></div>`;
+  return `<div class="h-row"><h1>QCC · QC 7 Tools</h1><span class="sub">กราฟจากข้อมูลจริงในระบบ ใช้ประกอบการนำเสนอกิจกรรม QCC</span><span class="sp"></span><button class="btn" id="qcXls">Export Excel ทุกกราฟ</button></div>
+    <div class="fbar qc-f">${[3, 6, 12].map(n => `<button class="chip" data-qcback="${n}">${n} เดือนล่าสุด</button>`).join('')}
+      <label class="qc-d">ตั้งแต่ <input type="date" id="qcFrom" class="inp" value="${QC.from}"></label><label class="qc-d">ถึง <input type="date" id="qcTo" class="inp" value="${QC.to}"></label>
+      <span class="sp"></span><label class="sr" for="qcMach">เครื่อง</label><select id="qcMach" class="inp"><option value="">ทุกเครื่อง</option>${mOpts}</select></div>
+    <div class="tiles">${tile('ใบงานซ่อม', kpi['ใบงานซ่อม'])}${tile('Downtime (ชม.)', kpi['Downtime (ชม.)'])}${tile('MTTR (ชม./งาน)', kpi['MTTR (ชม./งาน)'])}${tile('รอรับงานเฉลี่ย (ชม.)', kpi['เวลารอรับงานเฉลี่ย (ชม.)'])}${tile('PM/CAL ปิดตรงเวลา', kpi['PM/CAL ปิดตรงเวลา (%)'], '%')}${tile('ตรวจเช็คประจำวันครบ', kpi['ตรวจเช็คครบ (%)'], '%')}</div>
+    <p class="qc-note" style="margin-top:-6px">ตัวเลขเหล่านี้ใช้เป็นผล "หลัง" ปรับปรุงได้ ส่วนผล "ก่อน" ให้ใช้ข้อมูลจากระบบกระดาษ / Excel เดิมช่วงก่อนเริ่มใช้ระบบ</p>
+    ${card(1, 'ใบตรวจสอบ (Check Sheet)', 'นับจำนวนงานซ่อมแยกเครื่อง × เดือน และหัวข้อตรวจที่พบ NG', tCheck, '')}
+    ${card(2, 'แผนภูมิพาเรโต (Pareto)', 'เรียงปัญหาจากมากไปน้อย หา 20% ของรายการที่ก่อปัญหา 80%', tPareto, 'qcsPareto')}
+    ${card(3, 'ผังก้างปลา (Cause & Effect)', 'วิเคราะห์สาเหตุตามหลัก 6M จากการระดมสมองของกลุ่ม', tFish, 'qcsFish', '<button class="btn ghost sm" id="qcFb">แก้ไขผังก้างปลา</button>')}
+    ${card(4, 'ฮิสโตแกรม (Histogram)', 'การกระจายของเวลาซ่อม / เวลารอรับงาน / Downtime', tHist, hv.length >= 3 ? 'qcsHist' : '')}
+    ${card(5, 'ผังการกระจาย (Scatter Diagram)', 'ความสัมพันธ์ระหว่าง NG ที่ตรวจพบประจำวัน กับจำนวนครั้งที่เครื่องเสีย', tSc, runsOk ? 'qcsScatter' : '')}
+    ${card(6, 'แผนภูมิควบคุม (Control Chart)', 'ค่าที่วัดในใบตรวจประจำวันนิ่งและอยู่ในเกณฑ์หรือไม่ (I-MR)', tCtl, runsOk ? 'qcsCtl' : '')}
+    ${card(7, 'กราฟ และการแยกชั้นข้อมูล (Graph / Stratification)', 'แนวโน้มรายเดือน และแยกตามความเร่งด่วน', tTrend, 'qcsTrend')}`;
+}
+function bindQcc() {
+  if (S.view !== 'qcc') return;
+  const set = (k, v) => { QC[k] = v; render(); };
+  $$('[data-qcdim]').forEach(b => b.onclick = () => set('dim', b.dataset.qcdim));
+  $$('[data-qcmet]').forEach(b => b.onclick = () => set('met', b.dataset.qcmet));
+  $$('[data-qchist]').forEach(b => b.onclick = () => set('hist', b.dataset.qchist));
+  $$('[data-qcback]').forEach(b => b.onclick = () => { qcRangeInit(Number(b.dataset.qcback)); render(); });
+  $$('[data-qcpng]').forEach(b => b.onclick = () => qcPng(b.dataset.qcpng, `CAPD-QCC-${b.dataset.qcpng.slice(3)}-${QC.to}`));
+  const dt = (id, k) => { const el = $('#' + id); if (el) el.onchange = () => { if (!el.value) return; QC[k] = el.value; if (QC.from > QC.to) [QC.from, QC.to] = [QC.to, QC.from]; render(); }; };
+  dt('qcFrom', 'from'); dt('qcTo', 'to');
+  $('#qcMach') && ($('#qcMach').onchange = e => set('m', e.target.value));
+  $('#qcCm') && ($('#qcCm').onchange = e => { QC.ci = ''; set('cm', e.target.value); });
+  $('#qcCi') && ($('#qcCi').onchange = e => set('ci', e.target.value));
+  $('#qcFb') && ($('#qcFb').onclick = qcFbEdit);
+  $('#qcXls') && ($('#qcXls').onclick = qcExcel);
+}
+
 /* ---------- bind ---------- */
 function bind() {
   $$('[data-nav]').forEach(b => b.onclick = e => { e.preventDefault(); goNav(b); });
@@ -3425,7 +3715,7 @@ function bind() {
   $('#calClr') && ($('#calClr').onclick = () => { S.calQ = S.calKind = S.calWho = ''; S.calSt = 'all'; render(); });
   $$('#expReq').forEach(b => b.onclick = exportRequests);
   $$('[data-planx]').forEach(b => b.onclick = () => exportPlan(Number(b.dataset.planx)));
-  bindMap();
+  bindMap(); bindQcc();
   $$('[data-ck]').forEach(b => b.onclick = e => { e.preventDefault(); ckForm(b.dataset.ck); });
   $$('[data-ckview]').forEach(b => b.onclick = e => { e.preventDefault(); ckView(b.dataset.ckview); });
   $$('[data-cktpl]').forEach(b => b.onclick = () => ckTplEdit(b.dataset.cktpl));
