@@ -7,7 +7,8 @@ const C = window.APP_CONFIG;
 const SCAN_KEY = 'capd-pending-machine', JOB_KEY = 'capd-pending-job', TRIAL_KEY = 'capd-trial-user';
 // โหมดทดลอง (ก่อน IT ตั้งค่า Microsoft 365): ส่งอีเมลที่กรอกไปใน header ให้ฐานข้อมูลใช้แทน Login จริง (supabase/v3_trial_on.sql)
 let TRIAL_USER = null; try { if (C.TRIAL_LOGIN) TRIAL_USER = localStorage.getItem(TRIAL_KEY); } catch (e) {}
-const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }, global: { headers: TRIAL_USER ? { 'x-capd-user': TRIAL_USER } : {} } });
+const QR_HDR = (new URLSearchParams(location.search).get('c') || '').replace(/[^0-9a-z]/gi, '');   // รหัส QR ของเครื่อง: ใช้เปิดรูปในคู่มือโดยไม่ต้อง Login
+const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }, global: { headers: { ...(TRIAL_USER ? { 'x-capd-user': TRIAL_USER } : {}), ...(QR_HDR ? { 'x-capd-qr': QR_HDR } : {}) } } });
 
 /* ---------- constants ---------- */
 const OPT = {
@@ -224,6 +225,7 @@ async function loadAll() {
   const ct = await sb.from('checklist_templates').select('*').order('name'); D.hasChecklist = !ct.error; D.ckTpl = ct.error ? [] : ct.data;
   try { const pa = await sb.rpc('pmcal_auto_on'); D.pmAuto = pa.error ? null : pa.data !== false; } catch (e) { D.pmAuto = null; }
   const cl = await sb.from('cal_results').select('*').order('cal_date', { ascending: false }).order('id', { ascending: false }); D.hasCal = !cl.error; D.cal = cl.error ? [] : cl.data;
+  const fg = await sb.from('fix_guides').select('*').order('title'); D.hasGuides = !fg.error; D.guides = fg.error ? [] : fg.data;
   const fp = await sb.from('floor_plans').select('*').order('sort'); D.hasMap = !fp.error; D.plans = fp.error ? [] : fp.data;
   if (D.hasChecklist) { const d0 = new Date(); d0.setDate(d0.getDate() - 60); const cr = await sb.from('checklist_runs').select('*').gte('run_date', d0.toISOString().slice(0, 10)).order('created_at', { ascending: false }); D.ckRuns = cr.error ? [] : cr.data; } else D.ckRuns = [];
   // ประวัติทุกใบงาน (หน้า Flow / รายงาน) โหลดเมื่อเปิดหน้านั้นครั้งแรก แล้วรีเฟรชพร้อมข้อมูลอื่น
@@ -388,7 +390,7 @@ async function enter(session) {
 }
 
 /* =================== SHELL =================== */
-const NAV_ICON = { dash: 'report', vendors: 'user', map: 'map', checks: 'approve', home: 'home', new: 'new', list: 'list', approve: 'approve', flow: 'flow', machine: 'machine', parts: 'parts', cal: 'cal', docs: 'docs', report: 'report', admin: 'admin' };
+const NAV_ICON = { guides: 'docs', dash: 'report', vendors: 'user', map: 'map', checks: 'approve', home: 'home', new: 'new', list: 'list', approve: 'approve', flow: 'flow', machine: 'machine', parts: 'parts', cal: 'cal', docs: 'docs', report: 'report', admin: 'admin' };
 // เมนูหลัก 5 หมวด (แถบบนคอม · แถบล่างมือถือ) · item: [view, ชื่อ, คำอธิบาย, ตัวเลข, แท็บ 'group:key']
 const apprCount = () => D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
 function cats() {
@@ -399,7 +401,7 @@ function cats() {
     ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
     ['plan', 'แผนบำรุงรักษา', [['cal', 'แผน PM / CAL', 'ปฏิทิน · พิมพ์ Tag · แผนรายปี', myReminders().length], ck ? ['checks', 'ตรวจเครื่องประจำวัน', 'Checklist ก่อนใช้งาน', isFD() ? ckNgToday() : 0, 'ck:today'] : null, D.hasMap ? ['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจวันนี้'] : null]],
     ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], D.hasParts ? ['vendors', 'Vendor', 'ผู้ขาย · ผู้รับเหมา'] : null]],
-    ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
+    ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, D.hasGuides ? ['guides', 'คู่มือแก้เอง', 'อาการ · วิธีแก้เบื้องต้น', canGuide() ? D.guides.filter(g => g.status === 'draft').length : 0] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
     ['report', 'รายงาน', [['report', 'รายงานและสรุป', 'MTTR · Downtime · ค่าซ่อม · Export']]]
   ].map(([k, l, it]) => [k, l, it.filter(Boolean)]);
 }
@@ -412,7 +414,7 @@ function curCat() {
 }
 const catBadge = c => c[2].reduce((a, it) => a + (it[3] || 0), 0);
 const navAttr = it => `data-nav="${it[0]}"${it[4] ? ` data-navtab="${it[4]}"` : ''}`;
-const CRUMBS = { map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
+const CRUMBS = { guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
 const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (['scan', 'vendors'].includes(S.view) && k === 'machine');
 function render() {
   if (!S.me) return renderLogin();
@@ -684,6 +686,7 @@ const VIEWS = {
         <input id="nMachineQ" class="inp" type="search" placeholder="พิมพ์ค้นหา รหัส / ชื่อเครื่อง / Location" autocomplete="off" aria-label="ค้นหาเครื่องจักร" style="margin-bottom:6px">
         <select id="nMachine" class="inp" required><option value="">— เลือกจากทะเบียนเครื่องจักร —</option>${ms.map(m => `<option value="${esc(m.machine_no)}" ${m.machine_no === S.prefill ? 'selected' : ''}>${esc(m.machine_no)} · ${esc(m.machine_name)} (${esc(m.location || '-')})</option>`).join('')}</select></div>
       <div class="full" id="mInfo"></div>
+      <div class="full" id="nGuides"></div>
       <div class="field full"><label for="nSym">อาการที่พบ *</label><textarea id="nSym" class="inp" rows="3" required>${esc(S.prefillSym || '')}</textarea></div>
       <div class="field full"><label for="nFirst">วิธีแก้ไขเบื้องต้นที่ทำไปแล้ว</label><textarea id="nFirst" class="inp" rows="2"></textarea></div>
       <div class="field full"><span class="flabel">ความเร่งด่วน *</span>${urgPick('nUrg')}<span class="hint" id="nUrgDue">เลือกระดับ แล้วระบบบอกกำหนดเสร็จ</span></div>
@@ -707,6 +710,7 @@ const VIEWS = {
     const nAtt = S.att.length, nLog = S.logs.length;
     return `<div class="h-row"><h1>${esc(q.id)}</h1>${pill(q.status)}${holdPill(q)}<span class="sp"></span>${moreMenu([
         canEdit(q) ? '<button class="mi" id="qEdit">แก้ไขใบงาน</button>' : '',
+        D.hasGuides && !isOp() && q.status === 'closed' && q.fix_detail && !['pmcal', 'purchase'].includes(q.job_type) && !D.guides.some(g => g.source_request === q.id) ? `<button class="mi" data-guidejob="${esc(q.id)}">ทำเป็นคู่มือแก้เอง</button>` : '',
         OPEN(q.status) && canHold(q) && !q.hold_reason ? '<button class="mi" id="qHold">พักงาน (รออะไหล่ / รอ Vendor)</button>' : '',
         q.job_type === 'pmcal' && q.machine_no ? `<button class="mi" data-tagjob="1">พิมพ์ Tag ${esc(q.pmcal_kind || '')}${q.status === 'closed' ? '' : ' (ร่าง)'}</button>` : '',
         q.memo_doc && !['quotation'].includes(q.status) ? `<button class="mi" data-memo="1">เปิด MEMO ${esc(q.memo_no || '')}</button>` : '',
@@ -810,6 +814,7 @@ const VIEWS = {
 
   checks() { return ckPage(); },
   map() { return mapPage(); },
+  guides() { return guidePage(); },
   docs() {
     const kinds = ['all', ...new Set(D.docs.map(d => d.kind))];
     let rows = D.docs;
@@ -1000,6 +1005,7 @@ const VIEWS = {
     ${calBanBox(m, true)}
     ${mSummary(m, open, plan, docs)}
     <div class="mtop">${machineGallery(m)}${mInfo(m, plan)}</div>
+    ${guideCard(m)}
     ${calCard(m)}
     ${mDocs(m, docs)}
     ${ckCard(m)}
@@ -2192,17 +2198,19 @@ async function qcPage() {
   try { const { data, error } = await sb.rpc('qr_check_form', { p_key: QC_KEY }); if (error) throw error; f = data; }
   catch (e) { return shell(`<div class="qc-card"><div class="err">เชื่อมต่อระบบไม่ได้ ลองใหม่อีกครั้ง</div><button class="btn" onclick="location.reload()">ลองใหม่</button></div>`); }
   if (f.error) return shell(`<div class="qc-card"><div class="err">${esc(f.error)}</div></div>`);
+  D.guides = f.guides || []; const gl = D.guides.length ? `<div class="qc-card" id="qcG">${guideList(D.guides, f.machine_no)}</div>` : '';
   const head = `<div class="qc-m"><b class="mono">${esc(f.machine_no)}</b><span>${esc(f.machine_name || '')}</span><small class="sub">${esc(f.location || '')} · ${dmy(todayIso())}</small></div>${f.cal_ban ? `<div class="ban" role="alert"><b>ห้ามใช้เครื่องนี้</b><span>สอบเทียบไม่ผ่าน ${dmy(f.cal_ban)} · ติดต่อหัวหน้างาน</span></div>` : ''}`;
   const doneBox = d => `<div class="qc-card qc-done ${d.ng ? 'ng' : 'ok'}">${head}<div class="qc-res">${d.ng ? `<b class="bad-t">พบ NG ${d.ng} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>'}<span>ตรวจแล้ววันนี้ โดย ${esc(d.by)} · ${hhmm(d.at)} น.</span></div>
-    ${d.ng ? '<p class="qc-warn">แจ้งหัวหน้างานทันที และอย่าเดินเครื่องจนกว่าจะได้รับอนุญาต · ผลตรวจขึ้นในระบบให้ Foreman Shift แจ้งซ่อมต่อแล้ว</p>' : f.cal_ban ? '' : '<p class="sub">ใช้งานเครื่องได้ตามปกติ</p>'}</div>`;
+    ${d.ng ? '<p class="qc-warn">แจ้งหัวหน้างานทันที และอย่าเดินเครื่องจนกว่าจะได้รับอนุญาต · ผลตรวจขึ้นในระบบให้ Foreman Shift แจ้งซ่อมต่อแล้ว</p>' : f.cal_ban ? '' : '<p class="sub">ใช้งานเครื่องได้ตามปกติ</p>'}</div>${gl}`;
   if (f.done) return shell(doneBox(f.done));
-  if (!f.template) return shell(`<div class="qc-card">${head}<div class="empty">เครื่องนี้ยังไม่มีแบบฟอร์มตรวจประจำวัน</div></div>`);
+  if (!f.template) return shell(`<div class="qc-card">${head}<div class="empty">เครื่องนี้ยังไม่มีแบบฟอร์มตรวจประจำวัน</div></div>${gl}`);
   const all = f.template.items || [], items = all.filter(it => it.due !== false); let nm0 = '';
-  if (!items.length) return shell(`<div class="qc-card">${head}<div class="empty">รอบนี้ตรวจครบทุกหัวข้อแล้ว</div></div>`); try { nm0 = localStorage.getItem(QC_NAME) || ''; } catch (e) {}
-  shell(`<div class="qc-card">${head}<span class="sub">แบบฟอร์ม ${esc(f.template.name)} · ${items.length} ข้อ${all.length > items.length ? ` (อีก ${all.length - items.length} ข้อ ตรวจแล้วในรอบสัปดาห์ / เดือนนี้)` : ''}</span></div>
+  if (!items.length) return shell(`<div class="qc-card">${head}<div class="empty">รอบนี้ตรวจครบทุกหัวข้อแล้ว</div></div>${gl}`); try { nm0 = localStorage.getItem(QC_NAME) || ''; } catch (e) {}
+  shell(`<div class="qc-card">${head}<span class="sub">แบบฟอร์ม ${esc(f.template.name)} · ${items.length} ข้อ${all.length > items.length ? ` (อีก ${all.length - items.length} ข้อ ตรวจแล้วในรอบสัปดาห์ / เดือนนี้)` : ''}</span>${gl ? '<button type="button" class="btn ghost" style="margin-top:10px" onclick="document.getElementById(\'qcG\').scrollIntoView({behavior:\'smooth\'})">เครื่องมีปัญหา? ดูวิธีแก้</button>' : ''}</div>
     <div class="qc-card"><div class="field"><label for="qcName">ชื่อผู้ตรวจ <span class="req">*</span></label><input id="qcName" class="inp" maxlength="60" autocomplete="name" placeholder="ชื่อ-นามสกุล หรือชื่อเล่น" value="${esc(nm0)}" data-ckupd></div></div>
     <div class="qc-card">${items.some(i => i.k !== 'num') ? '<button class="btn ghost sm" id="ckAllOk">ข้อที่ยังไม่เลือก → OK ทั้งหมด</button>' : ''}${ckItems(items)}
     <div class="field"><label for="ckNote">หมายเหตุ (ถ้ามี)</label><textarea id="ckNote" class="inp" rows="2"></textarea></div></div>
+    ${gl}
     <div class="qc-go"><button class="btn" id="ckGo" disabled>บันทึกผลตรวจ</button><span class="sub" id="ckLeft"></span></div>`);
   const nameOk = () => $('#qcName').value.trim().length >= 2;
   const st = ckWire(items, nameOk);
@@ -2375,9 +2383,96 @@ function opScan(m) {
   const ph = (D.mphotos || []).filter(x => x.machine_no === m.machine_no).sort((a, b) => (b.is_main ? 1 : 0) - (a.is_main ? 1 : 0))[0];
   return `<div class="h-row"><h1>${esc(m.machine_no)} · ${esc(m.machine_name || '')}</h1><span class="sp"></span><button class="btn ghost" data-newfor="${esc(m.machine_no)}">${IC.new}<span>แจ้งซ่อมเครื่องนี้</span></button></div>
     ${calBanBox(m)}
+    ${guideCard(m)}
     ${ph ? `<div class="minfo-ph op-ph">${imgTag(ph.path, 'รูปเครื่อง ' + m.machine_no)}</div>` : ''}
     <div class="mcard">${[['Location', m.location], ['Type', m.machine_type], ['Model', m.model]].filter(x => x[1]).map(([k, v]) => `<div><span>${k}</span>${esc(v)}</div>`).join('')}</div>
     ${ckOf(m) && m.status !== 'Inactive' ? ckCard(m) + `<h3 class="sec">ผลตรวจย้อนหลัง</h3>${ckHistory(m.machine_no)}` : '<div class="empty">เครื่องนี้ไม่ต้องตรวจก่อนใช้งานประจำวัน</div>'}`;
+}
+
+/* ---------- คู่มือแก้เองเบื้องต้น: อาการ → ขั้นตอนพร้อมรูป / ห้ามแก้เอง ---------- */
+const canGuide = () => is('foreman_day', 'admin');       // เผยแพร่ได้ · คนอื่นส่งร่าง
+const guideHit = (g, m) => (g.machines || []).length ? g.machines.includes(m.machine_no) : !g.mtype || g.mtype === m.machine_type;
+const guidesOf = m => (D.guides || []).filter(g => g.status === 'published' && guideHit(g, m)).sort((a, b) => a.kind.localeCompare(b.kind) || a.title.localeCompare(b.title));
+const guideScope = g => (g.machines || []).length ? g.machines.join(', ') : g.mtype || 'ทุกเครื่อง';
+const guidePill = g => g.kind === 'stop' ? '<span class="pill s-rej">ห้ามแก้เอง</span>' : '<span class="pill s-confirm">แก้เองได้</span>';
+const guideList = (gs, no) => `<b class="gd-h">เครื่องมีปัญหา? เลือกอาการ</b><div class="gd-list">${gs.map(g => `<button type="button" class="gd-b" data-guide="${esc(g.id)}" data-gm="${esc(no || '')}"><span>${esc(g.title)}</span>${guidePill(g)}</button>`).join('')}</div>`;
+const guideCard = m => { const gs = guidesOf(m); return gs.length ? `<section class="box" id="mGuides">${guideList(gs, m.machine_no)}</section>` : ''; };
+function nGuides() { const el = $('#nGuides'), m = M($('#nMachine').value), gs = m.machine_no ? guidesOf(m) : []; el.innerHTML = gs.length ? `<div class="box" style="margin:0">${guideList(gs, m.machine_no)}</div>` : ''; }
+document.addEventListener('click', e => { const b = e.target.closest('[data-guide]'); if (b) guideView(b.dataset.guide, b.dataset.gm); });
+function guideView(id, no) {
+  const g = D.guides.find(x => String(x.id) === String(id)); if (!g) return;
+  const stop = g.kind === 'stop', live = g.status === 'published' && no;
+  modal(`<div class="h-row" style="margin:0 0 6px"><h2 style="margin:0;flex:1">${esc(g.title)}</h2><button class="btn ghost" data-close>ปิด</button></div>
+    ${stop ? '<div class="ban" role="alert"><b>ห้ามแก้เอง</b><span>ทำตามขั้นตอนด้านล่าง แล้วแจ้งซ่อม</span></div>' : ''}${g.warn ? `<div class="gd-warn"><b>ข้อควรระวัง</b> ${esc(g.warn)}</div>` : ''}
+    <ol class="gd-steps">${g.steps.map((s, i) => `<li><span>${esc(s.t)}</span>${s.img ? imgTag(s.img, 'รูปขั้นตอนที่ ' + (i + 1)) : ''}</li>`).join('')}</ol>
+    ${live ? `<div class="btns gd-act">${stop ? (S.me ? '<button class="btn" data-gr="report">แจ้งซ่อม</button>' : '') : `<button class="btn ok" data-gr="ok">แก้หายแล้ว</button><button class="btn" data-gr="no">${S.me ? 'ไม่หาย · แจ้งซ่อม' : 'ไม่หาย'}</button>`}</div>${S.me ? '' : '<p class="sub" id="gdMsg">ถ้าไม่หายหรือไม่แน่ใจ ให้หยุดเครื่องแล้วแจ้งหัวหน้างาน</p>'}` : ''}`, 'wide');
+  $$('#modal [data-gr]').forEach(b => b.onclick = async () => {
+    const r = b.dataset.gr; $$('#modal [data-gr]').forEach(x => x.disabled = true);
+    if (r !== 'report') { try { await sb.rpc('guide_vote', { p_id: g.id, p_ok: r === 'ok', p_key: QC_KEY || null }); } catch (x) { /* ตัวนับไม่กระทบการแจ้งซ่อม */ } }
+    if (!S.me) { $('.gd-act').remove(); $('#gdMsg').textContent = r === 'ok' ? 'บันทึกแล้ว ใช้งานเครื่องต่อได้' : 'หยุดใช้เครื่อง แล้วแจ้งหัวหน้างานทันที'; return; }
+    closeModal();
+    if (r === 'ok' && (isOp() || !canCreate())) return toast('บันทึกแล้ว ขอบคุณครับ');
+    if (!canReport()) return toast('บทบาทนี้เปิดใบงานไม่ได้ แจ้ง Foreman Shift');
+    const did = g.steps.map((s, i) => `${i + 1}. ${s.t}`).join(' ');
+    S.prefill = no; S.prefillSym = g.title; S.prefillFirst = r === 'no' ? 'ทำตามคู่มือแล้วไม่หาย: ' + did : null; S.prefillFix = r === 'ok' ? 'ทำตามคู่มือ: ' + did : null;
+    S.view = 'new'; render(); window.scrollTo(0, 0);
+    toast(r === 'ok' ? 'กรอกวิธีแก้ให้แล้ว เลือกความเร่งด่วนแล้วบันทึกเป็นประวัติ' : 'กรอกอาการให้แล้ว ตรวจและส่งได้เลย');
+  });
+}
+function guidePage() {
+  if (!D.hasGuides) return '<div class="empty">ยังไม่ได้เปิดใช้ · ผู้ดูแลระบบรัน supabase/install.sql ใน Supabase</div>';
+  const k = (S.guideQ || '').toLowerCase(), mine = g => canGuide() || (g.status === 'draft' && g.created_by === S.me.email);
+  const rows = D.guides.filter(g => !k || [g.title, guideScope(g), ...g.steps.map(s => s.t)].join(' ').toLowerCase().includes(k)).sort((a, b) => a.status.localeCompare(b.status) || a.title.localeCompare(b.title));
+  const src = D.requests.filter(q => q.status === 'closed' && q.job_type === 'self_fix' && q.fix_detail && !/^ทำตามคู่มือ/.test(q.fix_detail) && !D.guides.some(g => g.source_request === q.id)).slice(0, 10);
+  return `<div class="h-row"><h1>คู่มือแก้เอง</h1><span class="sp"></span><button class="btn" id="gdAdd">${canGuide() ? '+ เพิ่มคู่มือ' : '+ เสนอคู่มือ'}</button></div>
+    <p class="sub">ผู้ใช้เห็นคู่มือเมื่อสแกน QR ที่เครื่อง และตอนแจ้งซ่อม · Foreman Day หรือผู้ดูแลระบบเป็นผู้เผยแพร่</p>
+    <input id="gdQ" class="inp search" type="search" placeholder="ค้นหาอาการ / เครื่อง / วิธีแก้" value="${esc(S.guideQ || '')}" aria-label="ค้นหาคู่มือ" style="margin-bottom:10px">
+    ${rows.length ? `<div class="gd-rows">${rows.map(g => `<div class="box gd-r"><div><b>${esc(g.title)}</b> ${guidePill(g)}${g.status === 'draft' ? ' <span class="pill s-wait">ร่าง · รอเผยแพร่</span>' : ''}<div class="sub">${esc(guideScope(g))} · ${g.steps.length} ขั้นตอน${g.kind === 'fix' && g.status === 'published' ? ` · หาย ${g.ok_count} · ไม่หาย ${g.no_count}` : ''} · โดย ${esc(nm(g.created_by))}</div></div>
+      <div class="btns"><button class="btn ghost sm" data-guide="${esc(g.id)}">ดู</button>${mine(g) ? `<button class="btn ghost sm" data-gdedit="${esc(g.id)}">${g.status === 'draft' && canGuide() ? 'ตรวจและเผยแพร่' : 'แก้ไข'}</button>` : ''}</div></div>`).join('')}</div>` : `<div class="empty">${k ? 'ไม่พบคู่มือที่ค้นหา' : 'ยังไม่มีคู่มือ เริ่มจากอาการที่เจอบ่อย'}</div>`}
+    ${src.length ? `<h3 class="sec">ทำจากงานที่เคยแก้เอง (${src.length})</h3><div class="gd-rows">${src.map(q => `<div class="box gd-r"><div><b>${esc(q.symptom)}</b><div class="sub">${esc(q.machine_no || '-')} · ${esc(q.id)} · วิธีแก้: ${esc(q.fix_detail)}</div></div><div class="btns"><button class="btn ghost sm" data-guidejob="${esc(q.id)}">ทำเป็นคู่มือ</button></div></div>`).join('')}</div>` : ''}`;
+}
+const guideFromJob = id => { const q = D.requests.find(x => x.id === id); if (q) guideForm(null, { title: String(q.symptom || '').slice(0, 150), machines: q.machine_no ? [q.machine_no] : [], steps: [{ t: q.fix_detail || '' }], source_request: q.id }); };
+function guideForm(id, init) {
+  const g = id ? D.guides.find(x => String(x.id) === String(id)) : { kind: 'fix', steps: [{ t: '' }], machines: [], ...(init || {}) }; if (!g) return;
+  const scope = (g.machines || []).length ? 'm' : g.mtype ? 't' : id ? 'a' : 'm', types = [...new Set(D.machines.map(m => m.machine_type).filter(Boolean))];
+  const stepRow = s => `<li class="gd-e" data-img="${esc(s.img || '')}"><textarea class="inp" rows="2" aria-label="ขั้นตอน" placeholder="เช่น ปิดสวิตช์หลัก รอ 1 นาที">${esc(s.t || '')}</textarea><div class="gd-er">${s.img ? imgTag(s.img, 'รูปเดิม') : ''}<label class="btn ghost sm">${s.img ? 'เปลี่ยนรูป' : '+ รูป'}<input type="file" accept="image/*" hidden></label><span class="sub gd-fn"></span><button type="button" class="attx" data-gdup aria-label="เลื่อนขึ้น">↑</button><button type="button" class="attx" data-gdx aria-label="ลบขั้นตอน">×</button></div></li>`;
+  modal(`<div class="h-row" style="margin:0 0 8px"><h2 style="margin:0;flex:1">${id ? 'แก้ไขคู่มือ' : canGuide() ? 'เพิ่มคู่มือ' : 'เสนอคู่มือ'}</h2><button class="btn ghost" data-close>ปิด</button></div>
+    ${g.source_request ? `<p class="sub">ดึงมาจาก ${esc(g.source_request)} · แยกวิธีแก้เป็นข้อ ๆ ให้คนที่ไม่เคยทำเข้าใจได้</p>` : ''}
+    <div class="form"><div class="field full"><label for="gdT">อาการที่ผู้ใช้เห็น *</label><input id="gdT" class="inp" maxlength="150" value="${esc(g.title || '')}" placeholder="เช่น เครื่องเปิดไม่ติด"></div>
+    <div class="field"><label for="gdK">ประเภท</label><select id="gdK" class="inp"><option value="fix">แก้เองได้</option><option value="stop" ${g.kind === 'stop' ? 'selected' : ''}>ห้ามแก้เอง · ให้แจ้งซ่อม</option></select></div>
+    <div class="field"><label for="gdS">ใช้กับ</label><select id="gdS" class="inp">${[['m', 'เฉพาะเครื่องที่เลือก'], ['t', 'ทุกเครื่องในประเภท'], ['a', 'ทุกเครื่อง']].map(([k, l]) => `<option value="${k}" ${k === scope ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="field full" id="gdTy"><label for="gdMt">ประเภทเครื่อง</label><select id="gdMt" class="inp">${types.map(t => `<option ${t === g.mtype ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+    <div class="field full" id="gdMs"><label for="gdMq">เครื่อง (เลือกได้หลายเครื่อง)</label><input id="gdMq" class="inp" type="search" placeholder="ค้นหาเลขเครื่อง / ชื่อ"><div class="gd-ms">${D.machines.filter(m => m.status !== 'Inactive' || g.machines.includes(m.machine_no)).map(m => `<label><input type="checkbox" value="${esc(m.machine_no)}" ${g.machines.includes(m.machine_no) ? 'checked' : ''}> <b>${esc(m.machine_no)}</b> ${esc(m.machine_name || '')}</label>`).join('')}</div></div>
+    <div class="field full"><label for="gdW">ข้อควรระวัง</label><input id="gdW" class="inp" value="${esc(g.warn || '')}" placeholder="เช่น ปิดไฟก่อนเปิดฝาครอบ · บริเวณนี้ร้อน"></div></div>
+    <p class="cr-h">ขั้นตอน *</p><ol class="gd-es" id="gdSt">${g.steps.map(stepRow).join('')}</ol><button type="button" class="btn ghost sm" id="gdPlus">+ เพิ่มขั้นตอน</button>
+    <div class="btns" style="margin-top:14px">${canGuide() ? `<button class="btn" data-gdsave="published">${g.status === 'published' ? 'บันทึก' : 'บันทึกและเผยแพร่'}</button><button class="btn ghost" data-gdsave="draft">${g.status === 'published' ? 'เลิกเผยแพร่ (เก็บเป็นร่าง)' : 'บันทึกร่าง'}</button>` : '<button class="btn" data-gdsave="draft">ส่งให้ Foreman Day ตรวจ</button>'}${id ? '<button class="btn ghost bad-t" id="gdDel">ลบ</button>' : ''}</div>`, 'wide');
+  const st = $('#gdSt'), sc = () => { $('#gdTy').hidden = $('#gdS').value !== 't'; $('#gdMs').hidden = $('#gdS').value !== 'm'; }; sc(); $('#gdS').onchange = sc;
+  $('#gdMq').oninput = e => { const k = e.target.value.trim().toLowerCase(); $$('.gd-ms label').forEach(l => { l.hidden = !!k && !l.textContent.toLowerCase().includes(k) && !l.querySelector('input').checked; }); };
+  $('#gdPlus').onclick = () => { st.insertAdjacentHTML('beforeend', stepRow({})); st.lastElementChild.querySelector('textarea').focus(); };
+  st.onclick = e => { const li = e.target.closest('.gd-e'); if (e.target.closest('[data-gdx]')) li.remove(); else if (e.target.closest('[data-gdup]') && li.previousElementSibling) st.insertBefore(li, li.previousElementSibling); };
+  st.onchange = e => { if (e.target.type === 'file') e.target.closest('.gd-er').querySelector('.gd-fn').textContent = e.target.files[0]?.name || ''; };
+  $$('#modal [data-gdsave]').forEach(b => b.onclick = async () => {
+    const title = $('#gdT').value.trim(), k = $('#gdS').value, ms = k === 'm' ? [...$$('.gd-ms input:checked')].map(i => i.value) : [];
+    const lis = [...st.children].filter(li => li.querySelector('textarea').value.trim() || li.dataset.img || li.querySelector('input').files.length);
+    if (!title) return toast('กรอกอาการที่ผู้ใช้เห็น');
+    if (k === 'm' && !ms.length) return toast('เลือกเครื่องอย่างน้อย 1 เครื่อง');
+    if (!lis.length) return toast('ใส่ขั้นตอนอย่างน้อย 1 ข้อ');
+    if (lis.some(li => !li.querySelector('textarea').value.trim())) return toast('ขั้นตอนต้องมีข้อความทุกข้อ');
+    const all = $$('#modal [data-gdsave]'); all.forEach(x => x.disabled = true);
+    try {
+      const dir = 'guides/' + crypto.randomUUID(), steps = [];
+      for (const li of lis) { const f = li.querySelector('input').files, up = f.length ? await uploadFiles(dir, 's' + steps.length, f) : []; const img = up[0]?.path || li.dataset.img; steps.push({ t: li.querySelector('textarea').value.trim(), ...(img ? { img } : {}) }); }
+      const row = { title, kind: $('#gdK').value, mtype: k === 't' ? $('#gdMt').value : null, machines: ms, steps, warn: $('#gdW').value.trim() || null, status: b.dataset.gdsave };
+      const { error } = id ? await sb.from('fix_guides').update(row).eq('id', id) : await sb.from('fix_guides').insert({ ...row, source_request: g.source_request || null });
+      if (error) throw error;
+      closeModal(); S.view = 'guides'; toast(row.status === 'published' ? 'เผยแพร่คู่มือแล้ว' : canGuide() ? 'บันทึกร่างแล้ว' : 'ส่งร่างให้ Foreman Day ตรวจแล้ว'); reload();
+    } catch (e) { all.forEach(x => x.disabled = false); fail(e); }
+  });
+  $('#gdDel') && ($('#gdDel').onclick = async e => {
+    const b = e.currentTarget; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'ยืนยันลบ?'; return; }
+    const { error } = await sb.from('fix_guides').delete().eq('id', id); if (error) return fail(error);
+    closeModal(); toast('ลบคู่มือแล้ว'); reload();
+  });
 }
 
 /* ---------- ผลสอบเทียบ (CAL): ค่าที่วัดได้เทียบเกณฑ์ · ผลล่าสุดไม่ผ่าน = ห้ามใช้เครื่อง ---------- */
@@ -3403,7 +3498,7 @@ async function backupAll() {
     const flat = rows => rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v != null && typeof v === 'object' ? JSON.stringify(v) : v])));
     const wb = XLSX.utils.book_new();
     const tx = D.hasParts ? ((await sb.from('part_tx').select('*').order('at')).data || []) : [];
-    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []]]
+    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []], ['fix_guides', D.guides || []]]
       .forEach(([n, rows]) => XLSX.utils.book_append_sheet(wb, rows.length ? XLSX.utils.json_to_sheet(flat(rows)) : XLSX.utils.aoa_to_sheet([['(ไม่มีข้อมูล)']]), n));
     XLSX.writeFile(wb, 'CAPD-Backup-' + todayStr() + '.xlsx');
     toast(`สำรองแล้ว: ใบงาน ${D.requests.length} · ประวัติ ${(logs || []).length} · เครื่อง ${D.machines.length} · ผู้ใช้ ${D.profiles.length}`);
@@ -3484,6 +3579,10 @@ function bind() {
   $$('[data-dash]').forEach(b => b.onclick = () => { S.dashType = b.dataset.dash; render(); });
   $('#dashPrint') && ($('#dashPrint').onclick = () => window.print());
   $$('[data-newfor]').forEach(b => b.onclick = () => { S.prefill = b.dataset.newfor; S.view = 'new'; render(); window.scrollTo(0, 0); });
+  $$('[data-gdedit]').forEach(b => b.onclick = () => guideForm(b.dataset.gdedit));
+  $$('[data-guidejob]').forEach(b => b.onclick = () => guideFromJob(b.dataset.guidejob));
+  $('#gdAdd') && ($('#gdAdd').onclick = () => guideForm());
+  $('#gdQ') && ($('#gdQ').oninput = e => { S.guideQ = e.target.value; clearTimeout(S.gqT); S.gqT = setTimeout(() => { render(); const i = $('#gdQ'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); });
   $$('[data-calnew]').forEach(b => b.onclick = () => calForm(b.dataset.calnew));
   $$('[data-calres]').forEach(b => b.onclick = () => calView(b.dataset.calres));
   $$('[data-calrep]').forEach(b => b.onclick = () => calReport(b.dataset.calrep));
@@ -3581,7 +3680,9 @@ function bind() {
   const ms = $('#nMachine');
   if (ms) {
     ms.onchange = () => { const m = M(ms.value); const mp0 = mPhotos(ms.value)[0]; $('#mInfo').innerHTML = ms.value ? `${mp0 ? `<div class="minfo-ph">${imgTag(mp0.path, 'รูปเครื่อง ' + ms.value)}</div>` : ''}<div class="mcard"><div><span>Model</span>${esc(m.model || '-')}</div><div><span>Serial</span>${esc(m.serial_number || '-')}</div><div><span>Location</span>${esc(m.location || '-')}</div><div><span>Priority</span>${esc(m.priority)}</div><div><span>Member ผู้รับผิดชอบ</span>${esc(nm(m.responsibility))}</div><div><span>Vendor</span>${esc(m.supplier || '-')}</div>${m.parent_machine ? `<div><span>เป็นอุปกรณ์ของ</span>${esc(m.parent_machine)} ${esc(M(m.parent_machine).machine_name || '')}</div>` : ''}</div>` : ''; };
+    const mOn = ms.onchange; ms.onchange = () => { mOn(); nGuides(); };
     if (S.prefill) { ms.onchange(); S.prefill = null; }
+    if (S.prefillFirst) { $('#nFirst').value = S.prefillFirst; S.prefillFirst = null; }
     const mq = $('#nMachineQ');
     if (mq) mq.oninput = () => { const k = mq.value.trim().toLowerCase(); let first = null, n = 0;
       [...ms.options].forEach(o => { if (!o.value) return; const hit = !k || o.textContent.toLowerCase().includes(k); o.hidden = !hit; if (hit) { n++; first ||= o; } });
@@ -3590,6 +3691,7 @@ function bind() {
     $('#nDownAt') && ($('#nDownAt').onchange = () => { const st = $('#sfStart'); if (st) st.value = $('#nDownAt').value; });
     $$('input[name=nMode]').forEach(r => r.onchange = () => { const self = document.querySelector('input[name=nMode]:checked').value === 'self'; $('#selfBox').hidden = !self; $('#bSubmit').textContent = self ? 'บันทึกและปิดงาน' : 'ส่งให้ Foreman Day อนุมัติ'; });
     $('#bSubmit').textContent = 'ส่งให้ Foreman Day อนุมัติ';
+    if (S.prefillFix) { const r = $('#nModeSelf'); if (r) { r.checked = true; r.onchange(); $('#sfFix').value = S.prefillFix; } S.prefillFix = null; }
     $$('input[name=nUrg]').forEach(r => r.onchange = () => { const u = pickedUrg('nUrg'); $('#nUrgDue').innerHTML = `กำหนดเสร็จ <b>${fdt(Date.now() + SLA_DAYS[u] * 864e5)}</b> · นับจากเวลาส่ง ไม่นับช่วงพักงาน`; });
     $('#fNew').onsubmit = async e => {
       e.preventDefault();

@@ -29,6 +29,7 @@ const SUITES = [
   { name: '19-admin-excel', mode: 'trial' },
   { name: '20-cal-filter', mode: 'trial' },
   { name: '21-cal-results', mode: 'trial' },
+  { name: '22-fix-guides', mode: 'trial' },
   { name: '13-upgrade-legacy-db', mode: 'upgrade' },
   { name: '12-parts-purchase', mode: 'upgrade', label: '12-parts (after upgrade)' }
 ];

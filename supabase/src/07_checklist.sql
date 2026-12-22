@@ -201,7 +201,7 @@ begin
   select c.created_at, c.ng_count, coalesce(c.checker_name, u.full_name, 'ผู้ใช้ในระบบ') as who into r
     from public.checklist_runs c left join public.app_users u on u.email = c.actor
    where c.machine_no = m.machine_no and c.run_date = (now() at time zone 'Asia/Bangkok')::date;
-  return jsonb_build_object('machine_no', m.machine_no, 'machine_name', m.machine_name, 'location', m.location, 'cal_ban', public.cal_banned(m.machine_no),
+  return jsonb_build_object('machine_no', m.machine_no, 'machine_name', m.machine_name, 'location', m.location, 'cal_ban', public.cal_banned(m.machine_no), 'guides', public.guides_for(m.machine_no),
     'template', case when t.id is null then null else jsonb_build_object('name', t.name, 'items',
       (select coalesce(jsonb_agg(e || jsonb_build_object('due', public.ck_due(m.machine_no, e)) order by o), '[]'::jsonb) from jsonb_array_elements(t.items) with ordinality x(e, o))) end,
     'done', case when r.created_at is null then null else jsonb_build_object('by', r.who, 'at', r.created_at, 'ng', r.ng_count) end);
