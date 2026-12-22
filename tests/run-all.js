@@ -31,6 +31,7 @@ const SUITES = [
   { name: '21-cal-results', mode: 'trial' },
   { name: '22-fix-guides', mode: 'trial' },
   { name: '23-ops', mode: 'trial' },
+  { name: '24-documents', mode: 'trial' },
   { name: '13-upgrade-legacy-db', mode: 'upgrade' },
   { name: '12-parts-purchase', mode: 'upgrade', label: '12-parts (after upgrade)' }
 ];
