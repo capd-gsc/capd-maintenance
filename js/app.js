@@ -226,6 +226,11 @@ async function loadAll() {
   try { const pa = await sb.rpc('pmcal_auto_on'); D.pmAuto = pa.error ? null : pa.data !== false; } catch (e) { D.pmAuto = null; }
   const cl = await sb.from('cal_results').select('*').order('cal_date', { ascending: false }).order('id', { ascending: false }); D.hasCal = !cl.error; D.cal = cl.error ? [] : cl.data;
   const fg = await sb.from('fix_guides').select('*').order('title'); D.hasGuides = !fg.error; D.guides = fg.error ? [] : fg.data;
+  // สถานะเครื่อง · จองเครื่อง · ส่งต่อกะ · สัญญา · งบ · ประเมินผู้ซ่อม
+  const d30 = new Date(Date.now() - 30 * 864e5).toISOString(), op = !S.me || S.me.role === 'operator', none = { data: [] };
+  const [ms, bk, sn, ct2, bg, vr] = await Promise.all([sb.rpc('machine_states'), sb.from('bookings').select('*').gte('end_at', d30).order('start_at'), sb.from('shift_notes').select('*').gte('shift_date', d30.slice(0, 10)).order('created_at', { ascending: false }),
+    op ? none : sb.from('contracts').select('*').order('end_date'), op ? none : sb.from('budgets').select('*'), op ? none : sb.from('vendor_reviews').select('*')]);
+  D.hasOps = !ms.error && !bk.error; D.states = ms.error ? {} : ms.data || {}; D.bookings = bk.data || []; D.shifts = sn.data || []; D.contracts = ct2.data || []; D.budgets = bg.data || []; D.reviews = vr.data || [];
   const fp = await sb.from('floor_plans').select('*').order('sort'); D.hasMap = !fp.error; D.plans = fp.error ? [] : fp.data;
   if (D.hasChecklist) { const d0 = new Date(); d0.setDate(d0.getDate() - 60); const cr = await sb.from('checklist_runs').select('*').gte('run_date', d0.toISOString().slice(0, 10)).order('created_at', { ascending: false }); D.ckRuns = cr.error ? [] : cr.data; } else D.ckRuns = [];
   // ประวัติทุกใบงาน (หน้า Flow / รายงาน) โหลดเมื่อเปิดหน้านั้นครั้งแรก แล้วรีเฟรชพร้อมข้อมูลอื่น
@@ -390,19 +395,19 @@ async function enter(session) {
 }
 
 /* =================== SHELL =================== */
-const NAV_ICON = { guides: 'docs', dash: 'report', vendors: 'user', map: 'map', checks: 'approve', home: 'home', new: 'new', list: 'list', approve: 'approve', flow: 'flow', machine: 'machine', parts: 'parts', cal: 'cal', docs: 'docs', report: 'report', admin: 'admin' };
+const NAV_ICON = { booking: 'cal', shift: 'list', vscore: 'approve', contracts: 'docs', repeat: 'dash', budget: 'report', guides: 'docs', dash: 'report', vendors: 'user', map: 'map', checks: 'approve', home: 'home', new: 'new', list: 'list', approve: 'approve', flow: 'flow', machine: 'machine', parts: 'parts', cal: 'cal', docs: 'docs', report: 'report', admin: 'admin' };
 // เมนูหลัก 5 หมวด (แถบบนคอม · แถบล่างมือถือ) · item: [view, ชื่อ, คำอธิบาย, ตัวเลข, แท็บ 'group:key']
 const apprCount = () => D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
 function cats() {
-  if (isOp()) return [['op', 'ตรวจเครื่อง', [['home', 'หน้าหลัก', 'เครื่องที่ต้องตรวจวันนี้'], ...(D.hasMap ? [['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจ']] : [])]]];
+  if (isOp()) return [['op', 'ตรวจเครื่อง', [['home', 'หน้าหลัก', 'เครื่องที่ต้องตรวจวันนี้'], ...(D.hasMap ? [['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจ']] : []), ...(D.hasOps ? [['booking', 'จองเครื่อง', 'ดูคิวและจอง'], ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length]] : [])]]];
   const ck = D.hasChecklist;
   return [
     ['over', 'ภาพรวม', [['dash', 'ภาพรวม', 'สถานะเครื่อง · งานซ่อม · PM / CAL']]],
-    ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
-    ['plan', 'แผนบำรุงรักษา', [['cal', 'แผน PM / CAL', 'ปฏิทิน · พิมพ์ Tag · แผนรายปี', myReminders().length], ck ? ['checks', 'ตรวจเครื่องประจำวัน', 'Checklist ก่อนใช้งาน', isFD() ? ckNgToday() : 0, 'ck:today'] : null, D.hasMap ? ['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจวันนี้'] : null]],
-    ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], D.hasParts ? ['vendors', 'Vendor', 'ผู้ขาย · ผู้รับเหมา'] : null]],
+    ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, D.hasOps ? ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length] : null, ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
+    ['plan', 'แผนบำรุงรักษา', [['cal', 'แผน PM / CAL', 'ปฏิทิน · พิมพ์ Tag · แผนรายปี', myReminders().length], ck ? ['checks', 'ตรวจเครื่องประจำวัน', 'Checklist ก่อนใช้งาน', isFD() ? ckNgToday() : 0, 'ck:today'] : null, D.hasMap ? ['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจวันนี้'] : null, D.hasOps ? ['booking', 'จองเครื่อง', 'คิวใช้เครื่อง'] : null]],
+    ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], D.hasParts ? ['vendors', 'Vendor', 'ผู้ขาย · ผู้รับเหมา'] : null, D.hasOps ? ['vscore', 'ประเมินผู้ซ่อม', 'คะแนน · ตรงเวลา · เสียซ้ำ', toReview().filter(q => q.reporter === S.me.email).length] : null, D.hasOps ? ['contracts', 'ประกัน / สัญญา', 'วันหมดอายุ · ครอบคลุมอะไร', canPlan() ? contractSoon().length : 0] : null]],
     ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, D.hasGuides ? ['guides', 'คู่มือแก้เอง', 'อาการ · วิธีแก้เบื้องต้น', canGuide() ? D.guides.filter(g => g.status === 'draft').length : 0] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
-    ['report', 'รายงาน', [['report', 'รายงานและสรุป', 'MTTR · Downtime · ค่าซ่อม · Export']]]
+    ['report', 'รายงาน', [['report', 'รายงานและสรุป', 'MTTR · Downtime · ค่าซ่อม · Export'], ['repeat', 'เครื่องเสียซ้ำ', 'เสียบ่อย · MTBF', repeatList().length], D.hasOps ? ['budget', 'งบประมาณ', 'PM · CAL · ซ่อม รายปี'] : null]]
   ].map(([k, l, it]) => [k, l, it.filter(Boolean)]);
 }
 const itemOn = it => S.view === it[0] && (!it[4] || (S.tab[it[4].split(':')[0]] || 'today') === it[4].split(':')[1]);
@@ -414,11 +419,11 @@ function curCat() {
 }
 const catBadge = c => c[2].reduce((a, it) => a + (it[3] || 0), 0);
 const navAttr = it => `data-nav="${it[0]}"${it[4] ? ` data-navtab="${it[4]}"` : ''}`;
-const CRUMBS = { guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
+const CRUMBS = { booking: 'จองเครื่อง', shift: 'ส่งต่อกะ', vscore: 'ประเมินผู้ซ่อม', contracts: 'ประกัน / สัญญา', repeat: 'เครื่องเสียซ้ำ', budget: 'งบประมาณ', guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
 const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (['scan', 'vendors'].includes(S.view) && k === 'machine');
 function render() {
   if (!S.me) return renderLogin();
-  if (isOp() && !['home', 'scan', 'map', 'new', 'detail'].includes(S.view)) S.view = 'home';
+  if (isOp() && !['home', 'scan', 'map', 'new', 'detail', 'booking', 'shift'].includes(S.view)) S.view = 'home';
   dirty = false; lastSync = Date.now();
   const cc = curCat(), cs = cats();
   const sub = S.view === 'detail' ? S.sel : S.view === 'scan' ? S.scanNo : esc(roleText(S.me));
@@ -645,6 +650,7 @@ const VIEWS = {
         ${(() => { const fdRows = D.requests.filter(q => q.status === 'pending_fd').sort((a, b) => canFD(b.machine_no) - canFD(a.machine_no)), memoRows = D.requests.filter(q => q.status === 'memo_approval' && (isAdmin() || q.memo_approvers[q.memo_step] === S.me.email)); const showAll = isAdmin() || is('foreman_day', 'manager'); return tabs('home', [['mine', 'สิ่งที่ต้องทำตอนนี้', taskCards(t, 'ไม่มีงานค้างสำหรับคุณ', true), t.length], showAll ? ['appr', 'รออนุมัติทั้งหมด', `<h3 class="sec" style="margin-top:4px">ใบแจ้งซ่อมรอ Foreman Day อนุมัติ (${fdRows.length})</h3>${taskTable(fdRows, 'ไม่มีใบงานรออนุมัติ', true)}<h3 class="sec">MEMO รอ${isAdmin() ? ' Manager' : 'คุณ'}อนุมัติ (${memoRows.length})</h3>${taskTable(memoRows, 'ไม่มี MEMO รออนุมัติ', true)}`, fdRows.length + memoRows.length] : null]); })()}
       </section>
       <div class="stack">
+        ${opsHome()}
         ${ckBox()}
         ${nextUpCard()}
         ${pl.length ? `<section class="box dial-box"><h3>PM / CAL ไม่เกินกำหนด</h3>${dial(onTime, pl.length, 'ตรงเวลา', `${onTime} จาก ${pl.length} แผน · เกินกำหนด ${pl.length - onTime}`)}</section>` : ''}
@@ -686,6 +692,7 @@ const VIEWS = {
         <input id="nMachineQ" class="inp" type="search" placeholder="พิมพ์ค้นหา รหัส / ชื่อเครื่อง / Location" autocomplete="off" aria-label="ค้นหาเครื่องจักร" style="margin-bottom:6px">
         <select id="nMachine" class="inp" required><option value="">— เลือกจากทะเบียนเครื่องจักร —</option>${ms.map(m => `<option value="${esc(m.machine_no)}" ${m.machine_no === S.prefill ? 'selected' : ''}>${esc(m.machine_no)} · ${esc(m.machine_name)} (${esc(m.location || '-')})</option>`).join('')}</select></div>
       <div class="full" id="mInfo"></div>
+      <div class="full" id="nHints"></div>
       <div class="full" id="nGuides"></div>
       <div class="field full"><label for="nSym">อาการที่พบ *</label><textarea id="nSym" class="inp" rows="3" required>${esc(S.prefillSym || '')}</textarea></div>
       <div class="field full"><label for="nFirst">วิธีแก้ไขเบื้องต้นที่ทำไปแล้ว</label><textarea id="nFirst" class="inp" rows="2"></textarea></div>
@@ -711,6 +718,7 @@ const VIEWS = {
     return `<div class="h-row"><h1>${esc(q.id)}</h1>${pill(q.status)}${holdPill(q)}<span class="sp"></span>${moreMenu([
         canEdit(q) ? '<button class="mi" id="qEdit">แก้ไขใบงาน</button>' : '',
         D.hasGuides && !isOp() && q.status === 'closed' && q.fix_detail && !['pmcal', 'purchase'].includes(q.job_type) && !D.guides.some(g => g.source_request === q.id) ? `<button class="mi" data-guidejob="${esc(q.id)}">ทำเป็นคู่มือแก้เอง</button>` : '',
+        canReview(q) ? `<button class="mi" data-review="${esc(q.id)}">${reviewOf(q) ? 'แก้ผลประเมินผู้ซ่อม' : 'ประเมินผู้ซ่อม'}</button>` : '',
         OPEN(q.status) && canHold(q) && !q.hold_reason ? '<button class="mi" id="qHold">พักงาน (รออะไหล่ / รอ Vendor)</button>' : '',
         q.job_type === 'pmcal' && q.machine_no ? `<button class="mi" data-tagjob="1">พิมพ์ Tag ${esc(q.pmcal_kind || '')}${q.status === 'closed' ? '' : ' (ร่าง)'}</button>` : '',
         q.memo_doc && !['quotation'].includes(q.status) ? `<button class="mi" data-memo="1">เปิด MEMO ${esc(q.memo_no || '')}</button>` : '',
@@ -722,7 +730,7 @@ const VIEWS = {
       <div><span>ความเร่งด่วน</span><b class="u-${esc(q.urgency)}">${esc(q.urgency)}</b>${q.machine_down && OPEN(q.status) ? ' · <b class="u-Critical">เครื่องหยุด</b>' : ''}${sla(q) ? ` · ${dueBadge(q)}` : ''}</div>
       <div><span>${OPEN(q.status) ? 'รอ' : 'สถานะ'}</span><b>${OPEN(q.status) ? esc(ownerText(q)) : q.status === 'closed' ? 'ปิดงานแล้ว' : 'ยกเลิกแล้ว'}</b></div>
     </div>
-    ${jobFlow(q)}
+    ${jobFlow(q)}${reviewBox(q)}
     <div class="detail1">
         ${OPEN(q.status) ? holdBox(q) : ''}${actionArea(actions(q))}
         ${tabs('job', [['info', 'ข้อมูลใบงาน', `<div class="stack">
@@ -815,6 +823,12 @@ const VIEWS = {
   checks() { return ckPage(); },
   map() { return mapPage(); },
   guides() { return guidePage(); },
+  booking() { return bookingPage(); },
+  shift() { return shiftPage(); },
+  vscore() { return vscorePage(); },
+  contracts() { return contractPage(); },
+  repeat() { return repeatPage(); },
+  budget() { return budgetPage(); },
   docs() {
     const kinds = ['all', ...new Set(D.docs.map(d => d.kind))];
     let rows = D.docs;
@@ -1003,9 +1017,11 @@ const VIEWS = {
         D.hasParts ? `<button class="mi" data-vlink="${esc(m.machine_no)}">+ Vendor</button>` : '',
         D.hasParts && canCreate() ? `<button class="mi" data-missue="${esc(m.machine_no)}">เบิกอะไหล่ใช้กับเครื่องนี้</button>` : ''])}</div>
     ${calBanBox(m, true)}
+    ${stateCard(m)}${repeatBox(m)}
     ${mSummary(m, open, plan, docs)}
     <div class="mtop">${machineGallery(m)}${mInfo(m, plan)}</div>
     ${guideCard(m)}
+    ${contractBox(m)}${bookCard(m)}
     ${calCard(m)}
     ${mDocs(m, docs)}
     ${ckCard(m)}
@@ -2199,9 +2215,9 @@ async function qcPage() {
   catch (e) { return shell(`<div class="qc-card"><div class="err">เชื่อมต่อระบบไม่ได้ ลองใหม่อีกครั้ง</div><button class="btn" onclick="location.reload()">ลองใหม่</button></div>`); }
   if (f.error) return shell(`<div class="qc-card"><div class="err">${esc(f.error)}</div></div>`);
   D.guides = f.guides || []; const gl = D.guides.length ? `<div class="qc-card" id="qcG">${guideList(D.guides, f.machine_no)}</div>` : '';
-  const head = `<div class="qc-m"><b class="mono">${esc(f.machine_no)}</b><span>${esc(f.machine_name || '')}</span><small class="sub">${esc(f.location || '')} · ${dmy(todayIso())}</small></div>${f.cal_ban ? `<div class="ban" role="alert"><b>ห้ามใช้เครื่องนี้</b><span>สอบเทียบไม่ผ่าน ${dmy(f.cal_ban)} · ติดต่อหัวหน้างาน</span></div>` : ''}`;
+  const head = `<div class="qc-m"><b class="mono">${esc(f.machine_no)}</b><span>${esc(f.machine_name || '')}</span><small class="sub">${esc(f.location || '')} · ${dmy(todayIso())}</small></div>${stateBox(f.state)}${bookNow(f.bookings)}${f.cal_ban ? `<div class="ban" role="alert"><b>ห้ามใช้เครื่องนี้</b><span>สอบเทียบไม่ผ่าน ${dmy(f.cal_ban)} · ติดต่อหัวหน้างาน</span></div>` : ''}`;
   const doneBox = d => `<div class="qc-card qc-done ${d.ng ? 'ng' : 'ok'}">${head}<div class="qc-res">${d.ng ? `<b class="bad-t">พบ NG ${d.ng} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>'}<span>ตรวจแล้ววันนี้ โดย ${esc(d.by)} · ${hhmm(d.at)} น.</span></div>
-    ${d.ng ? '<p class="qc-warn">แจ้งหัวหน้างานทันที และอย่าเดินเครื่องจนกว่าจะได้รับอนุญาต · ผลตรวจขึ้นในระบบให้ Foreman Shift แจ้งซ่อมต่อแล้ว</p>' : f.cal_ban ? '' : '<p class="sub">ใช้งานเครื่องได้ตามปกติ</p>'}</div>${gl}`;
+    ${d.ng ? '<p class="qc-warn">แจ้งหัวหน้างานทันที และอย่าเดินเครื่องจนกว่าจะได้รับอนุญาต · ผลตรวจขึ้นในระบบให้ Foreman Shift แจ้งซ่อมต่อแล้ว</p>' : f.cal_ban || (f.state && f.state.k !== 'ok') ? '' : '<p class="sub">ใช้งานเครื่องได้ตามปกติ</p>'}</div>${gl}`;
   if (f.done) return shell(doneBox(f.done));
   if (!f.template) return shell(`<div class="qc-card">${head}<div class="empty">เครื่องนี้ยังไม่มีแบบฟอร์มตรวจประจำวัน</div></div>${gl}`);
   const all = f.template.items || [], items = all.filter(it => it.due !== false); let nm0 = '';
@@ -2374,6 +2390,7 @@ function opHome() {
     <button class="ck-scan" data-scanqr>${IC.qr}<span><b>สแกน QR ที่เครื่อง</b><small>เพื่อตรวจก่อนใช้งาน หรือแจ้งซ่อม</small></span></button>
     <button class="btn ghost op-map" data-nav="new">${IC.new}<span>แจ้งซ่อม (เครื่องเสีย / ผิดปกติ)</span></button>
     ${(() => { const mine = D.requests.filter(q => q.reporter === S.me.email).slice(0, 5); return mine.length ? `<h3 class="sec">แจ้งซ่อมของฉัน</h3><div class="ck-mlist">${mine.map(q => `<button class="ck-m" data-open="${esc(q.id)}"><span class="ck-mn"><b class="mono">${esc(q.id)}</b> ${esc(q.machine_no || '')}<small>${esc(String(q.symptom || '').slice(0, 60))}</small></span>${pill(q.status)}</button>`).join('')}</div>` : ''; })()}
+    ${opsHome()}
     ${D.hasMap && D.plans.length ? `<button class="btn ghost op-map" data-nav="map">${IC.map}<span>ดูแผนผัง: เครื่องไหนยังไม่ได้ตรวจ</span></button>` : ''}
     <h3 class="sec">เครื่องที่ต้องตรวจวันนี้ <span class="sub">ตรวจแล้ว ${done} / ${ms.length}</span></h3>
     ${ms.length ? `<div class="fbar"><label class="sr" for="ckq">ค้นหาเครื่อง</label><input id="ckq" class="search" placeholder="ค้นหาเครื่อง" value="${esc(S.ckq || '')}"></div>
@@ -2383,7 +2400,8 @@ function opScan(m) {
   const ph = (D.mphotos || []).filter(x => x.machine_no === m.machine_no).sort((a, b) => (b.is_main ? 1 : 0) - (a.is_main ? 1 : 0))[0];
   return `<div class="h-row"><h1>${esc(m.machine_no)} · ${esc(m.machine_name || '')}</h1><span class="sp"></span><button class="btn ghost" data-newfor="${esc(m.machine_no)}">${IC.new}<span>แจ้งซ่อมเครื่องนี้</span></button></div>
     ${calBanBox(m)}
-    ${guideCard(m)}
+    ${stateCard(m)}
+    ${guideCard(m)}${bookCard(m)}
     ${ph ? `<div class="minfo-ph op-ph">${imgTag(ph.path, 'รูปเครื่อง ' + m.machine_no)}</div>` : ''}
     <div class="mcard">${[['Location', m.location], ['Type', m.machine_type], ['Model', m.model]].filter(x => x[1]).map(([k, v]) => `<div><span>${k}</span>${esc(v)}</div>`).join('')}</div>
     ${ckOf(m) && m.status !== 'Inactive' ? ckCard(m) + `<h3 class="sec">ผลตรวจย้อนหลัง</h3>${ckHistory(m.machine_no)}` : '<div class="empty">เครื่องนี้ไม่ต้องตรวจก่อนใช้งานประจำวัน</div>'}`;
@@ -2397,7 +2415,7 @@ const guideScope = g => (g.machines || []).length ? g.machines.join(', ') : g.mt
 const guidePill = g => g.kind === 'stop' ? '<span class="pill s-rej">ห้ามแก้เอง</span>' : '<span class="pill s-confirm">แก้เองได้</span>';
 const guideList = (gs, no) => `<b class="gd-h">เครื่องมีปัญหา? เลือกอาการ</b><div class="gd-list">${gs.map(g => `<button type="button" class="gd-b" data-guide="${esc(g.id)}" data-gm="${esc(no || '')}"><span>${esc(g.title)}</span>${guidePill(g)}</button>`).join('')}</div>`;
 const guideCard = m => { const gs = guidesOf(m); return gs.length ? `<section class="box" id="mGuides">${guideList(gs, m.machine_no)}</section>` : ''; };
-function nGuides() { const el = $('#nGuides'), m = M($('#nMachine').value), gs = m.machine_no ? guidesOf(m) : []; el.innerHTML = gs.length ? `<div class="box" style="margin:0">${guideList(gs, m.machine_no)}</div>` : ''; }
+function nGuides() { const mh = M($('#nMachine').value); $('#nHints').innerHTML = mh.machine_no ? contractBox(mh) + repeatBox(mh) : ''; const el = $('#nGuides'), m = M($('#nMachine').value), gs = m.machine_no ? guidesOf(m) : []; el.innerHTML = gs.length ? `<div class="box" style="margin:0">${guideList(gs, m.machine_no)}</div>` : ''; }
 document.addEventListener('click', e => { const b = e.target.closest('[data-guide]'); if (b) guideView(b.dataset.guide, b.dataset.gm); });
 function guideView(id, no) {
   const g = D.guides.find(x => String(x.id) === String(id)); if (!g) return;
@@ -2473,6 +2491,197 @@ function guideForm(id, init) {
     const { error } = await sb.from('fix_guides').delete().eq('id', id); if (error) return fail(error);
     closeModal(); toast('ลบคู่มือแล้ว'); reload();
   });
+}
+
+/* ---------- สถานะเครื่องตอนสแกน ---------- */
+const canPlan = () => is('foreman_day', 'manager', 'admin');
+const stateDue = s => s.vendor_date ? 'ช่างนัดเข้า ' + dmy(s.vendor_date) : s.due && new Date(s.due) > new Date() ? 'กำหนดเสร็จ ' + fdt(s.due) : s.due ? 'เกินกำหนดเสร็จแล้ว' : '';
+const stateStep = s => s.hold ? 'พักงาน · ' + s.hold : SL[s.status] || '';
+function stateBox(s) {
+  if (!s || ['off', 'ban'].includes(s.k)) return '';      // ห้ามใช้เพราะสอบเทียบไม่ผ่าน มีกล่องของตัวเองแล้ว
+  const j = [stateStep(s), stateDue(s)].filter(Boolean).join(' · ');
+  const [c, t, d] = { ok: ['ok', 'พร้อมใช้งาน', 'ตรวจเครื่องก่อนใช้งานทุกวัน'],
+    down: ['bad', 'หยุดใช้ · รอซ่อม', j || 'เครื่องอยู่ระหว่างบำรุงรักษา'],
+    cal: ['warn', 'CAL เกินกำหนด', `ครบกำหนด ${dmy(s.date)} · งดใช้ผลทดสอบจนกว่าจะสอบเทียบ`],
+    ng: ['warn', 'ตรวจพบ NG วันนี้', `NG ${s.ng} ข้อ · ถามหัวหน้างานก่อนเดินเครื่อง`],
+    issue: ['warn', 'ใช้ได้ มีงานซ่อมค้าง', `${s.n} ใบ · ${j}`] }[s.k] || ['ok', '', ''];
+  return `<div class="stb ${c}" role="status"><b>${t}</b><span>${esc(d)}</span></div>`;
+}
+const stateCard = m => stateBox(D.states?.[m.machine_no]);
+const span = (a, b) => { const x = new Date(a), y = new Date(b), same = x.toDateString() === y.toDateString(); return `${dmy(x)} ${hhmm(x)} – ${same ? '' : dmy(y) + ' '}${hhmm(y)}`; };
+const bookNow = l => (l || []).length ? `<div class="gd-warn"><b>วันนี้มีคนจอง</b> ${l.map(b => span(b.s, b.e)).join(', ')}</div>` : '';
+const locDay = v => { const d = new Date(v); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+
+/* ---------- จองเครื่อง ---------- */
+const bookUp = no => D.bookings.filter(b => new Date(b.end_at) > new Date() && (!no || b.machine_no === no));
+const bookRow = (b, withM) => { const now = Date.now(), on = new Date(b.start_at) <= now && new Date(b.end_at) > now;
+  return `<div class="box gd-r"><div>${withM ? `<b class="mono">${esc(b.machine_no)}</b> ${esc(M(b.machine_no).machine_name || '')}<br>` : ''}<b>${span(b.start_at, b.end_at)}</b>${on ? ' <span class="pill s-wait">กำลังใช้</span>' : ''}<div class="sub">${esc(b.purpose)} · ${esc(nm(b.booked_by))}</div></div>${b.booked_by === S.me.email || canFD(b.machine_no) ? `<button class="btn ghost sm" data-bkdel="${b.id}">ยกเลิกจอง</button>` : ''}</div>`; };
+function bookCard(m) {
+  if (!D.hasOps || m.status === 'Inactive') return '';
+  const l = bookUp(m.machine_no);
+  return `<section class="box" style="margin-bottom:14px"><div class="h-row" style="margin:0"><h3 style="margin:0">คิวใช้เครื่อง</h3><span class="sub">${l.length ? l.length + ' คิว' : 'ว่าง'}</span><span class="sp"></span><button class="btn ghost sm" data-bknew="${esc(m.machine_no)}">จองเครื่องนี้</button></div>${l.length ? `<div class="gd-rows" style="margin-top:8px">${l.slice(0, 5).map(b => bookRow(b)).join('')}</div>` : ''}</section>`;
+}
+function bookingPage() {
+  if (!D.hasOps) return opsOff;
+  const d = S.bkDay || todayIso(), step = n => { const x = new Date(d + 'T12:00'); x.setDate(x.getDate() + n); return locDay(x); };
+  const a = new Date(d + 'T00:00'), z = new Date(a.getTime() + 864e5), l = D.bookings.filter(b => new Date(b.start_at) < z && new Date(b.end_at) > a), mine = bookUp().filter(b => b.booked_by === S.me.email);
+  const pc = t => Math.min(100, Math.max(0, (new Date(t) - a) / 864e3)), ms = [...new Set(l.map(b => b.machine_no))].sort();
+  return `<div class="h-row"><h1>จองเครื่อง</h1><span class="sp"></span><button class="btn" data-bknew="">+ จองเครื่อง</button></div>
+    <div class="fbar"><button class="btn ghost sm" data-bkday="${step(-1)}" aria-label="วันก่อน">‹</button><input type="date" id="bkDay" class="inp" style="width:auto" value="${d}" aria-label="วันที่"><button class="btn ghost sm" data-bkday="${step(1)}" aria-label="วันถัดไป">›</button>${d !== todayIso() ? `<button class="btn ghost sm" data-bkday="${todayIso()}">วันนี้</button>` : ''}<span class="sub">${ms.length ? `มีคนจอง ${ms.length} เครื่อง · เครื่องอื่นว่าง` : 'ยังไม่มีใครจอง'}</span></div>
+    ${ms.length ? `<div class="box bk"><div class="bk-r bk-h"><span></span><div>${[0, 6, 12, 18].map(h => `<i style="left:${h / .24}%">${pad(h)}:00</i>`).join('')}</div></div>${ms.map(no => `<div class="bk-r"><span><b class="mono">${esc(no)}</b></span><div>${l.filter(b => b.machine_no === no).map(b => `<em style="left:${pc(b.start_at)}%;width:${Math.max(1.5, pc(b.end_at) - pc(b.start_at))}%" title="${esc(span(b.start_at, b.end_at) + ' · ' + nm(b.booked_by))}"></em>`).join('')}</div></div>`).join('')}</div><div class="gd-rows" style="margin-top:10px">${l.map(b => bookRow(b, 1)).join('')}</div>` : ''}
+    ${mine.length ? `<h3 class="sec">ที่ฉันจองไว้ (${mine.length})</h3><div class="gd-rows">${mine.map(b => bookRow(b, 1)).join('')}</div>` : ''}`;
+}
+const mOpts = (sel, blank) => (blank != null ? `<option value="">${blank}</option>` : '') + D.machines.filter(m => m.status !== 'Inactive').map(m => `<option value="${esc(m.machine_no)}" ${m.machine_no === sel ? 'selected' : ''}>${esc(m.machine_no)} · ${esc(m.machine_name || '')}</option>`).join('');
+function bookForm(no) {
+  const t = new Date(); t.setMinutes(0, 0, 0); t.setHours(t.getHours() + 1); const day = S.view === 'booking' && S.bkDay > todayIso() ? S.bkDay : null; if (day) { const [y, mo, dd] = day.split('-'); t.setFullYear(+y, mo - 1, +dd); t.setHours(8); }
+  modal(`<h2>จองเครื่อง</h2><div class="form"><div class="field full"><label for="bkM">เครื่อง *</label><select id="bkM" class="inp">${mOpts(no, 'เลือกเครื่อง')}</select></div>
+    <div class="field"><label for="bkS">เริ่ม *</label><input id="bkS" type="datetime-local" class="inp" value="${localInput(t)}"></div><div class="field"><label for="bkE">สิ้นสุด *</label><input id="bkE" type="datetime-local" class="inp" value="${localInput(new Date(t.getTime() + 72e5))}"></div>
+    <div class="field full"><label for="bkP">ใช้ทำอะไร *</label><input id="bkP" class="inp" maxlength="150" placeholder="เช่น ทดสอบแรงดึง งาน A"></div><div class="full" id="bkI"></div></div>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="bkGo">จอง</button><button class="btn ghost" data-close>ยกเลิก</button></div>`);
+  const info = () => { const n = $('#bkM').value, l = n ? bookUp(n) : []; $('#bkI').innerHTML = !n ? '' : stateBox(D.states[n]?.k === 'ok' ? null : D.states[n]) + (l.length ? `<p class="sub">คิวที่มีแล้ว: ${l.slice(0, 6).map(b => esc(span(b.start_at, b.end_at))).join(' · ')}</p>` : '<p class="sub">ยังไม่มีคิว</p>'); };
+  $('#bkM').onchange = info; info();
+  $('#bkGo').onclick = async e => {
+    const s = $('#bkS').value, z = $('#bkE').value, p = $('#bkP').value.trim(), n = $('#bkM').value;
+    if (!n || !s || !z || !p) return toast('กรอกให้ครบทุกช่อง'); if (z <= s) return toast('เวลาสิ้นสุดต้องหลังเวลาเริ่ม');
+    await saveOps(e.currentTarget, sb.from('bookings').insert({ machine_no: n, start_at: new Date(s).toISOString(), end_at: new Date(z).toISOString(), purpose: p }), 'จองแล้ว');
+  };
+}
+const opsOff = '<div class="empty">ยังไม่ได้เปิดใช้ · ผู้ดูแลระบบรัน supabase/install.sql ใน Supabase</div>';
+async function saveOps(btn, q, msg) { btn.disabled = true; const { error } = await q; if (error) { btn.disabled = false; fail(error); return false; } closeModal(); toast(msg); reload(); return true; }
+
+/* ---------- ส่งต่อกะ ---------- */
+const SHIFTS = ['กะเช้า', 'กะบ่าย', 'กะดึก', 'กะปกติ'];
+const shiftSeen = n => n.created_by === S.me.email || (n.acks || []).some(a => a.e === S.me.email);
+const shiftNew = () => (D.shifts || []).filter(n => !shiftSeen(n) && !n.done_at && Date.now() - new Date(n.created_at) < 3 * 864e5);
+const shiftRow = n => `<div class="box gd-r"><div><b>${n.machine_no ? `<span class="mono">${esc(n.machine_no)}</span> · ` : ''}${esc(n.body)}</b> ${n.done_at ? '<span class="pill s-confirm">เสร็จแล้ว</span>' : n.follow ? '<span class="pill s-wait">ต้องทำต่อ</span>' : ''}<div class="sub">${esc(n.shift)} ${dmy(n.shift_date)} · ${esc(nm(n.created_by))} ${hhmm(n.created_at)} น.${(n.acks || []).length ? ` · รับทราบ: ${esc(n.acks.map(a => nm(a.e)).join(', '))}` : ''}${n.done_at ? ` · ปิดโดย ${esc(nm(n.done_by))}` : ''}</div></div>
+  <div class="btns">${!shiftSeen(n) ? `<button class="btn ghost sm" data-snack="${n.id}">รับทราบ</button>` : ''}${n.follow && !n.done_at ? `<button class="btn ghost sm" data-sndone="${n.id}">ทำเสร็จแล้ว</button>` : ''}${n.created_by === S.me.email && !(n.acks || []).length && !n.done_at ? `<button class="btn ghost sm" data-sndel="${n.id}">ลบ</button>` : ''}</div></div>`;
+function shiftPage() {
+  if (!D.hasOps) return opsOff;
+  const todo = D.shifts.filter(n => n.follow && !n.done_at), rest = D.shifts.filter(n => !todo.includes(n) && Date.now() - new Date(n.created_at) < 7 * 864e5);
+  const st = Object.entries(D.states).filter(([, s]) => s && ['ban', 'down', 'ng'].includes(s.k)), T = { ban: 'ห้ามใช้ · สอบเทียบไม่ผ่าน', down: 'หยุดใช้ · รอซ่อม', ng: 'ตรวจพบ NG วันนี้' };
+  return `<div class="h-row"><h1>ส่งต่อกะ</h1><span class="sp"></span><button class="btn" id="snNew">+ ฝากเรื่องให้กะถัดไป</button></div>
+    <section class="box"><h3>เครื่องที่หยุดใช้ หรือพบ NG วันนี้ (${st.length})</h3>${st.length ? `<ul class="snl">${st.map(([no, s]) => `<li><a href="?m=${encodeURIComponent(no)}" class="folio" data-scan="${esc(no)}">${esc(no)}</a> ${T[s.k]}${s.k === 'down' ? ` · ${esc([stateStep(s), stateDue(s)].filter(Boolean).join(' · '))}` : ''}</li>`).join('')}</ul>` : '<p class="sub">ทุกเครื่องใช้งานได้ · ระบบดึงให้เอง ไม่ต้องพิมพ์</p>'}</section>
+    <h3 class="sec">ต้องทำต่อ (${todo.length})</h3>${todo.length ? `<div class="gd-rows">${todo.map(shiftRow).join('')}</div>` : '<div class="empty">ไม่มีเรื่องค้าง</div>'}
+    <h3 class="sec">บันทึก 7 วันล่าสุด</h3>${rest.length ? `<div class="gd-rows">${rest.map(shiftRow).join('')}</div>` : '<div class="empty">ยังไม่มีบันทึก</div>'}`;
+}
+function shiftForm() {
+  const h = new Date().getHours();
+  modal(`<h2>ฝากเรื่องให้กะถัดไป</h2><div class="form"><div class="field"><label for="snS">กะของฉัน</label><select id="snS" class="inp">${opts(SHIFTS, h >= 8 && h < 16 ? 'กะเช้า' : h >= 16 ? 'กะบ่าย' : 'กะดึก')}</select></div><div class="field"><label for="snM">เครื่อง (ถ้ามี)</label><select id="snM" class="inp">${mOpts('', 'ไม่ระบุ')}</select></div>
+    <div class="field full"><label for="snB">เรื่องที่ฝาก *</label><textarea id="snB" class="inp" rows="3" maxlength="1000" placeholder="เช่น ชิ้นงาน A ทดสอบถึงชิ้นที่ 5 เหลืออีก 3 ชิ้น"></textarea></div><div class="field full"><label><input type="checkbox" id="snF"> กะถัดไปต้องทำต่อ</label></div></div>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="snGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button></div>`);
+  $('#snGo').onclick = e => { const b = $('#snB').value.trim(); if (!b) return toast('พิมพ์เรื่องที่ฝาก'); saveOps(e.currentTarget, sb.from('shift_notes').insert({ shift_date: todayIso(), shift: $('#snS').value, machine_no: $('#snM').value || null, body: b, follow: $('#snF').checked }), 'ฝากเรื่องแล้ว'); };
+}
+function opsHome() {
+  if (!D.hasOps) return ''; const n = shiftNew(), b = bookUp().filter(x => x.booked_by === S.me.email).slice(0, 3);
+  return (n.length ? `<section class="box"><h3>กะก่อนฝากไว้ (${n.length})</h3><div class="gd-rows">${n.slice(0, 3).map(shiftRow).join('')}</div>${n.length > 3 ? '<button class="btn ghost sm" data-nav="shift" style="margin-top:8px">ดูทั้งหมด</button>' : ''}</section>` : '') + (b.length ? `<section class="box"><h3>เครื่องที่ฉันจองไว้</h3><div class="gd-rows">${b.map(x => bookRow(x, 1)).join('')}</div></section>` : '');
+}
+
+/* ---------- ประเมินผู้ซ่อม (Vendor / RMT / FM) ---------- */
+const targetOf = q => q.vendor || (q.job_type === 'normal' ? q.repair_unit : null);
+const reviewOf = q => (D.reviews || []).find(r => r.request_id === q.id);
+const canReview = q => D.hasOps && !isOp() && q.status === 'closed' && !!targetOf(q) && (reviewOf(q) ? isAdmin() || reviewOf(q).created_by === S.me.email : canFD(q.machine_no) || [q.reporter, q.assignee, q.closed_by].includes(S.me.email));
+const doneAt = q => q.end_at || q.updated_at;
+const toReview = () => D.hasOps ? D.requests.filter(q => canReview(q) && !reviewOf(q) && Date.now() - new Date(doneAt(q)) < 60 * 864e5) : [];
+const rAvg = r => (r.quality + r.speed + r.service) / 3;
+const reviewBox = q => { const r = reviewOf(q); return r ? `<div class="note">ผลประเมิน ${esc(r.target)}: <b>${rAvg(r).toFixed(1)} / 5</b> · คุณภาพ ${r.quality} · เวลา ${r.speed} · บริการ ${r.service}${r.note ? ' · ' + esc(r.note) : ''}</div>` : canReview(q) ? `<div class="note">งานปิดแล้ว · ${esc(targetOf(q))} ทำงานเป็นอย่างไร <button class="btn ghost sm" data-review="${esc(q.id)}">ประเมินผู้ซ่อม</button></div>` : ''; };
+function reviewForm(id) {
+  const q = D.requests.find(x => x.id === id); if (!q) return; const r = reviewOf(q) || {};
+  const row = (k, l) => `<fieldset class="rv"><legend>${l}</legend>${[1, 2, 3, 4, 5].map(n => `<label><input type="radio" name="rv-${k}" value="${n}" ${r[k] === n ? 'checked' : ''}><span>${n}</span></label>`).join('')}</fieldset>`;
+  modal(`<h2>ประเมิน ${esc(targetOf(q))}</h2><p class="sub">${esc(q.id)} · ${esc(q.symptom)} · 1 = แย่ · 5 = ดีมาก</p>${row('quality', 'คุณภาพงาน (ซ่อมแล้วหาย)')}${row('speed', 'ตรงเวลา')}${row('service', 'การติดต่อและบริการ')}
+    <div class="field"><label for="rvN">หมายเหตุ</label><input id="rvN" class="inp" maxlength="300" value="${esc(r.note || '')}"></div><div class="btns" style="margin-top:12px"><button class="btn" id="rvGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button></div>`);
+  $('#rvGo').onclick = e => { const g = k => +($(`input[name=rv-${k}]:checked`)?.value || 0), v = { quality: g('quality'), speed: g('speed'), service: g('service'), note: $('#rvN').value.trim() || null };
+    if (!v.quality || !v.speed || !v.service) return toast('ให้คะแนนครบทั้ง 3 ข้อ');
+    saveOps(e.currentTarget, r.request_id ? sb.from('vendor_reviews').update(v).eq('request_id', id) : sb.from('vendor_reviews').insert({ request_id: id, target: targetOf(q), ...v }), 'บันทึกผลประเมินแล้ว'); };
+}
+// กลับมาเสียซ้ำ = เครื่องเดิมมีใบแจ้งซ่อมใหม่ภายใน 30 วันหลังปิดงาน
+const isRepair = q => !['pmcal', 'purchase'].includes(q.job_type) && q.status !== 'cancelled' && !!q.machine_no;
+const cameBack = q => isRepair(q) && D.requests.some(x => x.id !== q.id && isRepair(x) && x.machine_no === q.machine_no && new Date(x.created_at) > new Date(doneAt(q)) && new Date(x.created_at) - new Date(doneAt(q)) <= 30 * 864e5);
+function vscorePage() {
+  if (!D.hasOps) return opsOff;
+  const by = {}; D.requests.filter(q => q.status === 'closed' && targetOf(q)).forEach(q => (by[targetOf(q)] ||= []).push(q));
+  const rows = Object.entries(by).map(([t, js]) => { const rs = js.map(reviewOf).filter(Boolean), sl = js.filter(q => sla(q)), rep = js.filter(isRepair); return { t, n: js.length, rn: rs.length, avg: rs.length ? rs.reduce((a, r) => a + rAvg(r), 0) / rs.length : null, on: sl.length ? Math.round(sl.filter(q => sla(q).state !== 'late' && new Date(doneAt(q)) - new Date(q.created_at) <= SLA_DAYS[q.urgency] * 864e5 + (q.held_min || 0) * 6e4).length / sl.length * 100) : null, back: rep.filter(cameBack).length, rep: rep.length, cost: js.reduce((a, q) => a + Number(q.cost_thb || 0), 0) }; }).sort((a, b) => (b.avg ?? -1) - (a.avg ?? -1) || b.n - a.n);
+  const w = toReview();
+  return `<h1>ประเมินผู้ซ่อม</h1><p class="sub">Vendor และหน่วยซ่อม RMT / FM · กลับมาเสียซ้ำ = เครื่องเดิมแจ้งซ่อมอีกภายใน 30 วันหลังปิดงาน</p>
+    ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>ผู้ซ่อม</th><th>คะแนนเฉลี่ย</th><th>งานที่ปิด</th><th>เสร็จตรงเวลา</th><th>กลับมาเสียซ้ำ</th><th>ค่าใช้จ่ายรวม</th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${esc(r.t)}</b></td><td>${r.avg == null ? '<span class="sub">ยังไม่มีผลประเมิน</span>' : `<span class="pill ${r.avg >= 4 ? 's-confirm' : r.avg >= 3 ? 's-wait' : 's-rej'}">${r.avg.toFixed(1)} / 5</span> <span class="sub">${r.rn} งาน</span>`}</td><td>${r.n}</td><td>${r.on == null ? '-' : r.on + '%'}</td><td>${r.rep ? `${r.back} / ${r.rep}` : '-'}</td><td>${money(r.cost)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">ยังไม่มีงานที่ปิดแล้วของ Vendor หรือ RMT / FM</div>'}
+    ${w.length ? `<h3 class="sec">รอคุณประเมิน (${w.length})</h3><div class="gd-rows">${w.slice(0, 20).map(q => `<div class="box gd-r"><div><b>${esc(targetOf(q))}</b> · ${esc(q.symptom)}<div class="sub">${esc(q.id)} · ${esc(q.machine_no || '-')} · ปิด ${dmy(doneAt(q))}</div></div><button class="btn ghost sm" data-review="${esc(q.id)}">ประเมิน</button></div>`).join('')}</div>` : ''}`;
+}
+
+/* ---------- ประกัน / สัญญาบริการ ---------- */
+const contractSoon = () => (D.contracts || []).filter(c => { const d = daysLeft(c.end_date); return d >= 0 && d <= 60; });
+const contractsOf = m => (D.contracts || []).filter(c => c.machines.includes(m.machine_no) && daysLeft(c.end_date) >= 0 && (!c.start_date || daysLeft(c.start_date) <= 0));
+const contractBox = m => contractsOf(m).map(c => { const v = D.vendors.find(x => x.name === c.vendor); return `<div class="ct"><b>${c.kind === 'ประกัน' ? 'ยังอยู่ในประกัน' : 'มีสัญญาบริการ'} ถึง ${dmy(c.end_date)}</b><span>${esc(c.vendor)}${v?.phone ? ` · <a href="${esc(telHref(String(v.phone).split(/[,/]/)[0].trim()))}">${esc(v.phone)}</a>` : ''}${c.ref_no ? ' · เลขที่ ' + esc(c.ref_no) : ''}${c.cover ? ' · ' + esc(c.cover) : ''} · ติดต่อก่อนเสียค่าซ่อม</span></div>`; }).join('');
+function contractPage() {
+  if (!D.hasOps) return opsOff;
+  const pillC = c => { const d = daysLeft(c.end_date); return d < 0 ? '<span class="pill s-done">หมดแล้ว</span>' : d <= 60 ? `<span class="pill s-wait">อีก ${d} วัน</span>` : '<span class="pill s-confirm">ใช้ได้</span>'; };
+  const rows = D.contracts.slice().sort((a, b) => (daysLeft(a.end_date) < 0) - (daysLeft(b.end_date) < 0) || a.end_date.localeCompare(b.end_date));
+  return `<div class="h-row"><h1>ประกัน / สัญญาบริการ</h1><span class="sp"></span>${canPlan() ? '<button class="btn" data-ctedit="">+ เพิ่ม</button>' : ''}</div><p class="sub">ตอนแจ้งซ่อม ระบบเตือนให้ถ้าเครื่องยังอยู่ในประกันหรือสัญญา · เตือนก่อนหมดอายุ 60 วัน</p>
+    ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>ผู้ให้บริการ</th><th>ประเภท</th><th>เครื่อง</th><th>หมดอายุ</th><th>มูลค่า</th></tr></thead><tbody>${rows.map(c => `<tr><td>${canPlan() ? `<a href="#" class="folio" data-ctedit="${c.id}">${esc(c.vendor)}</a>` : esc(c.vendor)}<div class="sub">${esc([c.ref_no, c.cover].filter(Boolean).join(' · '))}</div></td><td>${esc(c.kind)}</td><td>${esc(c.machines.join(', '))}</td><td>${dmy(c.end_date)} ${pillC(c)}</td><td>${money(c.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">ยังไม่มีข้อมูลประกันหรือสัญญา</div>'}`;
+}
+function contractForm(id) {
+  const c = id ? D.contracts.find(x => String(x.id) === String(id)) : { kind: 'ประกัน', machines: [] }; if (!c) return;
+  const f = (k, l, t = 'text') => `<div class="field"><label for="ct-${k}">${l}</label><input id="ct-${k}" type="${t}" class="inp" value="${esc(c[k] ?? '')}" ${k === 'vendor' ? 'list="ctV"' : ''} ${t === 'number' ? 'min="0"' : ''}></div>`;
+  modal(`<h2>${id ? 'แก้ไข' : 'เพิ่ม'}ประกัน / สัญญา</h2><div class="form"><div class="field"><label for="ct-kind">ประเภท</label><select id="ct-kind" class="inp">${opts(['ประกัน', 'สัญญาบริการ'], c.kind)}</select></div>${f('vendor', 'ผู้ให้บริการ *')}<datalist id="ctV">${D.vendors.map(v => `<option>${esc(v.name)}</option>`).join('')}</datalist>${f('ref_no', 'เลขที่สัญญา')}${f('amount', 'มูลค่า (บาท)', 'number')}${f('start_date', 'วันเริ่ม', 'date')}${f('end_date', 'วันหมดอายุ *', 'date')}
+    <div class="field full"><label for="ct-cover">ครอบคลุมอะไร</label><input id="ct-cover" class="inp" value="${esc(c.cover || '')}" placeholder="เช่น ค่าแรงและอะไหล่ ยกเว้นวัสดุสิ้นเปลือง"></div>
+    <div class="field full"><span class="flabel">เครื่อง *</span><div class="gd-ms">${D.machines.filter(m => m.status !== 'Inactive' || c.machines.includes(m.machine_no)).map(m => `<label><input type="checkbox" value="${esc(m.machine_no)}" ${c.machines.includes(m.machine_no) ? 'checked' : ''}> <b>${esc(m.machine_no)}</b> ${esc(m.machine_name || '')}</label>`).join('')}</div></div></div>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="ctGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button>${id ? '<button class="btn ghost bad-t" id="ctDel">ลบ</button>' : ''}</div>`, 'wide');
+  $('#ctGo').onclick = e => { const g = k => $('#ct-' + k).value.trim() || null, row = { kind: g('kind'), vendor: g('vendor'), ref_no: g('ref_no'), amount: g('amount') == null ? null : Number(g('amount')), start_date: g('start_date'), end_date: g('end_date'), cover: g('cover'), machines: [...$$('.gd-ms input:checked')].map(i => i.value) };
+    if (!row.vendor || !row.end_date) return toast('กรอกผู้ให้บริการและวันหมดอายุ'); if (!row.machines.length) return toast('เลือกเครื่องอย่างน้อย 1 เครื่อง'); if (row.start_date && row.start_date > row.end_date) return toast('วันเริ่มต้องไม่หลังวันหมดอายุ');
+    saveOps(e.currentTarget, id ? sb.from('contracts').update(row).eq('id', id) : sb.from('contracts').insert(row), 'บันทึกแล้ว'); };
+  $('#ctDel') && ($('#ctDel').onclick = e => { const b = e.currentTarget; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'ยืนยันลบ?'; return; } saveOps(b, sb.from('contracts').delete().eq('id', id), 'ลบแล้ว'); });
+}
+
+/* ---------- เครื่องเสียซ้ำ · MTBF ---------- */
+const REPEAT_N = 3, REPEAT_DAYS = 90;
+const failsOf = (no, days) => D.requests.filter(q => isRepair(q) && q.machine_no === no && Date.now() - new Date(q.created_at) <= days * 864e5);
+const repeatList = () => D.machines.filter(m => m.status !== 'Inactive').map(m => ({ m, js: failsOf(m.machine_no, REPEAT_DAYS) })).filter(x => x.js.length >= REPEAT_N).sort((a, b) => b.js.length - a.js.length);
+const repeatBox = m => { const js = isOp() ? [] : failsOf(m.machine_no, REPEAT_DAYS); return js.length >= REPEAT_N ? `<div class="gd-warn"><b>เสียซ้ำ ${js.length} ครั้งใน ${REPEAT_DAYS} วัน</b> ${esc([...new Set(js.map(q => q.symptom))].slice(0, 3).join(' · '))} · ควรหาสาเหตุหลักก่อนซ่อมแบบเดิม</div>` : ''; };
+function repeatPage() {
+  const first = Math.min(...D.requests.map(q => +new Date(q.created_at)), Date.now()), win = Math.min(365, Math.max(1, Math.ceil((Date.now() - first) / 864e5)));
+  const l = repeatList(), all = D.machines.filter(m => m.status !== 'Inactive').map(m => { const js = failsOf(m.machine_no, 365), dn = js.reduce((a, q) => a + Number(q.downtime_min || 0), 0); return { m, n: js.length, dn, mtbf: js.length ? Math.max(0, win - dn / 1440) / js.length : null, cost: js.reduce((a, q) => a + Number(q.cost_thb || 0), 0) }; }).filter(x => x.n).sort((a, b) => a.mtbf - b.mtbf);
+  const a = no => `<a href="?m=${encodeURIComponent(no)}" class="folio" data-scan="${esc(no)}">${esc(no)}</a>`;
+  return `<h1>เครื่องเสียซ้ำ</h1><p class="sub">แจ้งซ่อมตั้งแต่ ${REPEAT_N} ครั้งขึ้นไปใน ${REPEAT_DAYS} วัน</p>
+    ${l.length ? `<div class="gd-rows">${l.map(({ m, js }) => `<div class="box gd-r"><div><b>${a(m.machine_no)} ${esc(m.machine_name || '')}</b> <span class="pill s-rej">${js.length} ครั้ง</span><div class="sub">${js.slice(0, 5).map(q => `${dmy(q.created_at)} ${esc(q.symptom)}`).join('<br>')}</div></div></div>`).join('')}</div>` : '<div class="empty">ไม่มีเครื่องเสียซ้ำ</div>'}
+    <h3 class="sec">MTBF: ใช้งานได้เฉลี่ยกี่วันก่อนเสียอีกครั้ง</h3><p class="sub">(${win} วันที่มีข้อมูล − เวลาหยุดซ่อม) ÷ จำนวนครั้งที่แจ้งซ่อม · นับตามปฏิทิน ไม่ใช่ชั่วโมงเดินเครื่อง · ยิ่งมากยิ่งดี</p>
+    ${all.length ? `<div class="tbl-wrap"><table><thead><tr><th>เครื่อง</th><th>MTBF (วัน)</th><th>แจ้งซ่อม</th><th>Downtime (ชม.)</th><th>ค่าซ่อม</th></tr></thead><tbody>${all.map(x => `<tr><td>${a(x.m.machine_no)} ${esc(x.m.machine_name || '')}</td><td><b>${x.mtbf.toFixed(0)}</b></td><td>${x.n}</td><td>${(x.dn / 60).toFixed(1)}</td><td>${money(x.cost)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">ยังไม่มีประวัติซ่อม</div>'}`;
+}
+
+/* ---------- งบประมาณรายปี ---------- */
+const BKIND = { PM: 'PM', CAL: 'CAL', REPAIR: 'งานซ่อม', PURCHASE: 'อะไหล่ / คำขอซื้อ' };
+const bKindOf = q => q.job_type === 'pmcal' ? (q.pmcal_kind === 'CAL' ? 'CAL' : 'PM') : q.job_type === 'purchase' ? 'PURCHASE' : 'REPAIR';
+// ประมาณการ PM / CAL ของปี: จำนวนรอบ × ค่าใช้จ่ายครั้งล่าสุดที่มีราคา
+function forecast(y) {
+  const o = { PM: 0, CAL: 0, miss: 0 };
+  planList().forEach(x => { const last = D.requests.filter(q => q.job_type === 'pmcal' && q.status === 'closed' && q.machine_no === x.m.machine_no && q.pmcal_kind === x.kind && Number(q.cost_thb) > 0).sort((a, b) => new Date(doneAt(b)) - new Date(doneAt(a)))[0];
+    let n = 0; for (let d = x.next; +d.slice(0, 4) <= y; d = addMonths(d, x.iv)) if (+d.slice(0, 4) === y) n++;
+    if (n && !last) o.miss++; o[x.kind] += n * Number(last?.cost_thb || 0); });
+  return o;
+}
+function budgetPage() {
+  if (!D.hasOps) return opsOff;
+  const now = new Date().getFullYear(), y = S.bgYear || now, f = forecast(y), sum = a => a.reduce((t, q) => t + q, 0);
+  const rows = Object.keys(BKIND).map(k => { const js = D.requests.filter(q => bKindOf(q) === k), bud = D.budgets.find(b => b.year === y && b.kind === k)?.amount;
+    return { k, bud: bud == null ? null : Number(bud), used: sum(js.filter(q => q.status === 'closed' && new Date(doneAt(q)).getFullYear() === y).map(q => Number(q.cost_thb || 0))), hold: y === now ? sum(js.filter(q => OPEN(q.status)).map(q => Number(q.quotation_amount || 0))) : 0 }; });
+  const tot = rows.reduce((a, r) => ({ bud: a.bud + (r.bud || 0), used: a.used + r.used, hold: a.hold + r.hold }), { bud: 0, used: 0, hold: 0 });
+  const card = (l, r) => { const left = (r.bud || 0) - r.used - r.hold, p = v => r.bud ? Math.min(100, v / r.bud * 100) : 0; return `<div class="box bg"><div class="h-row" style="margin:0"><h3 style="margin:0">${l}</h3><span class="sp"></span>${r.bud == null ? `<span class="pill s-done">${l === 'รวมทั้งปี' ? 'ตั้งงบให้ครบทุกหมวดก่อน' : 'ยังไม่ตั้งงบ'}</span>` : left < 0 ? `<span class="pill s-rej">เกินงบ ${money(-left)}</span>` : `<span class="pill ${left < r.bud * .1 ? 's-wait' : 's-confirm'}">เหลือ ${money(left)}</span>`}</div>
+    <div class="bgb"><i style="width:${p(r.used)}%"></i><u style="width:${Math.min(100 - p(r.used), p(r.hold))}%"></u></div><div class="sub">ใช้แล้ว <b>${money(r.used)}</b> · รอจ่าย ${money(r.hold)} · งบ ${r.bud == null ? '-' : money(r.bud)}</div></div>`; };
+  return `<div class="h-row"><h1>งบประมาณ ${y}</h1><span class="sp"></span><select id="bgY" class="inp" style="width:auto" aria-label="ปี">${[now - 1, now, now + 1].map(v => `<option ${v === y ? 'selected' : ''}>${v}</option>`).join('')}</select>${canPlan() ? '<button class="btn" id="bgSet">ตั้งงบ</button>' : ''}</div>
+    <p class="sub">ใช้แล้ว = ค่าใช้จ่ายของใบงานที่ปิดในปีนี้ · รอจ่าย = ราคาในใบเสนอราคาของงานที่ยังไม่ปิด</p>
+    <div class="grid2">${card('รวมทั้งปี', { ...tot, bud: rows.every(r => r.bud != null) ? tot.bud : null })}${rows.map(r => card(BKIND[r.k], r)).join('')}</div>
+    <div class="box" style="margin-top:14px"><h3>ประมาณการ PM / CAL ปี ${y}</h3><p>PM <b>${money(f.PM)}</b> · CAL <b>${money(f.CAL)}</b></p><p class="sub">คิดจากรอบที่ยังเหลือในปีนั้น × ค่าใช้จ่ายครั้งล่าสุดของแต่ละเครื่อง${f.miss ? ` · อีก ${f.miss} แผนยังไม่เคยมีราคา จึงไม่ได้รวม` : ''}</p></div>`;
+}
+function budgetForm(y) {
+  const v = k => D.budgets.find(b => b.year === y && b.kind === k)?.amount ?? '', f = forecast(y);
+  modal(`<h2>ตั้งงบปี ${y}</h2><div class="form">${Object.entries(BKIND).map(([k, l]) => `<div class="field"><label for="bg-${k}">${l} (บาท)</label><input id="bg-${k}" type="number" min="0" class="inp" value="${esc(v(k))}">${f[k] ? `<small class="sub">ประมาณการ ${money(f[k])}</small>` : ''}</div>`).join('')}</div><div class="btns" style="margin-top:12px"><button class="btn" id="bgGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button></div>`);
+  $('#bgGo').onclick = e => { const rows = Object.keys(BKIND).filter(k => $('#bg-' + k).value !== '').map(k => ({ id: y + '-' + k, year: y, kind: k, amount: Number($('#bg-' + k).value) })); if (!rows.length) return toast('ใส่งบอย่างน้อย 1 ช่อง'); if (rows.some(r => !(r.amount >= 0))) return toast('งบต้องไม่ติดลบ'); saveOps(e.currentTarget, sb.from('budgets').upsert(rows), 'บันทึกงบแล้ว'); };
+}
+function bindOps() {
+  const on = (sel, fn) => $$(sel).forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); fn(b); });
+  on('[data-bknew]', b => bookForm(b.dataset.bknew)); on('[data-bkday]', b => { S.bkDay = b.dataset.bkday; render(); });
+  $('#bkDay') && ($('#bkDay').onchange = e => { if (e.target.value) { S.bkDay = e.target.value; render(); } });
+  on('[data-bkdel]', b => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'ยืนยันยกเลิก?'; return; } saveOps(b, sb.from('bookings').delete().eq('id', b.dataset.bkdel), 'ยกเลิกจองแล้ว'); });
+  on('#snNew', shiftForm); on('[data-snack]', b => saveOps(b, sb.rpc('shift_mark', { p_id: +b.dataset.snack, p_done: false }), 'รับทราบแล้ว')); on('[data-sndone]', b => saveOps(b, sb.rpc('shift_mark', { p_id: +b.dataset.sndone, p_done: true }), 'ปิดเรื่องแล้ว')); on('[data-sndel]', b => saveOps(b, sb.from('shift_notes').delete().eq('id', b.dataset.sndel), 'ลบแล้ว'));
+  on('[data-review]', b => reviewForm(b.dataset.review)); on('[data-ctedit]', b => contractForm(b.dataset.ctedit));
+  $('#bgY') && ($('#bgY').onchange = e => { S.bgYear = +e.target.value; render(); }); on('#bgSet', () => budgetForm(S.bgYear || new Date().getFullYear()));
 }
 
 /* ---------- ผลสอบเทียบ (CAL): ค่าที่วัดได้เทียบเกณฑ์ · ผลล่าสุดไม่ผ่าน = ห้ามใช้เครื่อง ---------- */
@@ -3498,7 +3707,7 @@ async function backupAll() {
     const flat = rows => rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v != null && typeof v === 'object' ? JSON.stringify(v) : v])));
     const wb = XLSX.utils.book_new();
     const tx = D.hasParts ? ((await sb.from('part_tx').select('*').order('at')).data || []) : [];
-    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []], ['fix_guides', D.guides || []]]
+    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []], ['fix_guides', D.guides || []], ['contracts', D.contracts], ['budgets', D.budgets], ['vendor_reviews', D.reviews], ['bookings', D.bookings], ['shift_notes', D.shifts]]
       .forEach(([n, rows]) => XLSX.utils.book_append_sheet(wb, rows.length ? XLSX.utils.json_to_sheet(flat(rows)) : XLSX.utils.aoa_to_sheet([['(ไม่มีข้อมูล)']]), n));
     XLSX.writeFile(wb, 'CAPD-Backup-' + todayStr() + '.xlsx');
     toast(`สำรองแล้ว: ใบงาน ${D.requests.length} · ประวัติ ${(logs || []).length} · เครื่อง ${D.machines.length} · ผู้ใช้ ${D.profiles.length}`);
@@ -3579,6 +3788,7 @@ function bind() {
   $$('[data-dash]').forEach(b => b.onclick = () => { S.dashType = b.dataset.dash; render(); });
   $('#dashPrint') && ($('#dashPrint').onclick = () => window.print());
   $$('[data-newfor]').forEach(b => b.onclick = () => { S.prefill = b.dataset.newfor; S.view = 'new'; render(); window.scrollTo(0, 0); });
+  bindOps();
   $$('[data-gdedit]').forEach(b => b.onclick = () => guideForm(b.dataset.gdedit));
   $$('[data-guidejob]').forEach(b => b.onclick = () => guideFromJob(b.dataset.guidejob));
   $('#gdAdd') && ($('#gdAdd').onclick = () => guideForm());

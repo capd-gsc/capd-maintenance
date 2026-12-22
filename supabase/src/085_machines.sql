@@ -30,6 +30,7 @@ begin
   update public.machines set machine_no = n, former_nos = array_remove(former_nos, p_old) || p_old, updated_at = now() where machine_no = p_old;
   update public.spare_parts set machines = array_replace(machines, p_old, n) where p_old = any(machines);
   update public.vendors set machines = array_replace(machines, p_old, n) where p_old = any(machines);
+  update public.contracts set machines = array_replace(machines, p_old, n) where p_old = any(machines);
   update public.fix_guides set machines = array_replace(machines, p_old, n) where p_old = any(machines);
   perform set_config('capd.rename', '', true);
   return n;
