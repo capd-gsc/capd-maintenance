@@ -1127,3 +1127,19 @@ details.more .mi.bad-t{color:var(--bad)}
 /* ตัวกรองแผน PM / CAL */
 .cal-f select.inp{width:auto;max-width:220px}
 @media (max-width:820px){.cal-f{flex-wrap:wrap}.cal-f .sp{display:none}.cal-f select.inp{flex:1 1 140px;max-width:none}.cal-f input.search{flex:1 1 100%}}
+/* ผลสอบเทียบ: ป้ายห้ามใช้ + ช่องกรอกจุดวัด */
+.ms-ban{background:#7a1212}
+.ms-ban-c{border-color:var(--bad);background:var(--bad-bg)}
+.ban{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;background:#a3211a;color:#fff;border-radius:12px;padding:14px 16px;margin:10px 0}
+.ban b{font-size:20px}.ban small{flex-basis:100%;opacity:.92}
+.ban .btn{background:#fff;color:#a3211a}
+.ban.lim{background:var(--warn-bg);color:var(--ink)}.ban.lim b{font-size:16px;color:var(--warn)}
+.cr-row{display:grid;grid-template-columns:minmax(120px,1.5fr) 70px repeat(3,minmax(84px,1fr)) minmax(110px,1.1fr) minmax(84px,1fr) auto;gap:8px;align-items:end;padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:var(--panel-2)}
+.cr-row label{display:block;min-width:0}.cr-row label>span{display:block;font-size:12px;margin-bottom:3px}
+.cr-row .inp{width:100%;min-width:0}
+.cr-end{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-height:40px}.cr-res{min-width:48px;text-align:center}
+@media (max-width:1000px){.cr-row{grid-template-columns:repeat(6,minmax(0,1fr))}.cr-row label{grid-column:span 2}.cr-row .cr-t{grid-column:span 4}.cr-end{grid-column:span 2}}
+@media (max-width:480px){.cr-row label{grid-column:span 3}.cr-end{grid-column:span 6;justify-content:space-between}}
+.cr-h{font-weight:700;font-size:15px;margin:18px 0 8px}
+.cr-res.bad-t,#mCal .bad-t{color:var(--bad)}.cr-res.ok-t{font-size:14px;color:var(--ok)}
+#mCal{margin-bottom:14px}

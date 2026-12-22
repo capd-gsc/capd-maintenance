@@ -223,6 +223,7 @@ async function loadAll() {
   // ตรวจก่อนใช้งานประจำวัน: แบบฟอร์ม + ผลตรวจ 60 วันล่าสุด
   const ct = await sb.from('checklist_templates').select('*').order('name'); D.hasChecklist = !ct.error; D.ckTpl = ct.error ? [] : ct.data;
   try { const pa = await sb.rpc('pmcal_auto_on'); D.pmAuto = pa.error ? null : pa.data !== false; } catch (e) { D.pmAuto = null; }
+  const cl = await sb.from('cal_results').select('*').order('cal_date', { ascending: false }).order('id', { ascending: false }); D.hasCal = !cl.error; D.cal = cl.error ? [] : cl.data;
   const fp = await sb.from('floor_plans').select('*').order('sort'); D.hasMap = !fp.error; D.plans = fp.error ? [] : fp.data;
   if (D.hasChecklist) { const d0 = new Date(); d0.setDate(d0.getDate() - 60); const cr = await sb.from('checklist_runs').select('*').gte('run_date', d0.toISOString().slice(0, 10)).order('created_at', { ascending: false }); D.ckRuns = cr.error ? [] : cr.data; } else D.ckRuns = [];
   // ประวัติทุกใบงาน (หน้า Flow / รายงาน) โหลดเมื่อเปิดหน้านั้นครั้งแรก แล้วรีเฟรชพร้อมข้อมูลอื่น
@@ -561,8 +562,9 @@ const canDocWrite = () => is('admin', 'foreman_day', 'manager');
 // สถานะเครื่องตอนนี้ (เกณฑ์เดียวกับหน้าภาพรวม)
 function mState(m) {
   const open = D.requests.filter(q => q.machine_no === m.machine_no && OPEN(q.status) && !['pmcal', 'purchase'].includes(q.job_type));
-  const down = open.find(q => q.machine_down);
+  const down = open.find(q => q.machine_down), ban = calBan(m.machine_no);
   if (m.status === 'Inactive') return { k: 'off', t: 'ยกเลิกใช้งาน', d: 'ไม่นับในภาพรวม' };
+  if (ban) return { k: 'ban', t: 'ห้ามใช้', d: 'สอบเทียบไม่ผ่าน ' + dmy(ban.cal_date) };
   if (down) return { k: 'down', t: 'หยุดซ่อม', d: `${daysSince(down.down_since || down.created_at)} วัน · ${down.hold_reason ? 'พักงาน · ' + down.hold_reason : SL[down.status]}` };
   if (planList().some(x => x.m.machine_no === m.machine_no && x.kind === 'CAL' && x.days < 0)) return { k: 'cal', t: 'CAL เกินกำหนด', d: 'งดใช้ผลทดสอบจนกว่าจะสอบเทียบ' };
   if (open.length) return { k: 'issue', t: 'ใช้ได้ มีงานค้าง', d: `แจ้งซ่อมค้าง ${open.length} ใบ` };
@@ -581,7 +583,7 @@ function mSummary(m, open, plan, docs) {
     ${cell('data-tabgo="mach:open"', 'ใบงานค้าง', `<b>${open.length} ใบ</b><small class="${late ? 'bad-t' : 'sub'}">${late ? 'เกินกำหนด ' + late + ' ใบ' : 'ไม่มีงานเกินกำหนด'}</small>`)}
     ${cell(t ? 'data-tabgo="mach:ck"' : 'data-goto="mInfo"', 'ตรวจก่อนใช้งานวันนี้', !t ? '<b class="sub">ไม่มีแบบฟอร์ม</b><small class="sub">ผู้ดูแลระบบผูกแบบฟอร์มได้</small>' : r ? (r.ng_count ? `<b class="bad-t">NG ${r.ng_count} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>') + `<small class="sub">${esc(ckWho(r))} · ${hhmm(r.created_at)} น.</small>` : '<b>ยังไม่ตรวจ</b><small class="sub">สแกน QR ที่เครื่องเพื่อตรวจ</small>')}
     ${cell('data-goto="mInfo"', 'PM ครั้งถัดไป', due(pk('PM')))}
-    ${cell('data-goto="mDocs"', 'CAL / Certificate', pk('CAL') ? due(pk('CAL')) : cert ? `<b>${dmy(cert.valid_until)}</b><small class="sub">ใบ Cert ใช้ได้ถึง</small>` : '<b class="sub">ไม่มีแผน CAL</b><small class="sub">-</small>')}
+    ${cell(calShow(m) ? 'data-goto="mCal"' : 'data-goto="mDocs"', 'CAL / Certificate', pk('CAL') ? due(pk('CAL')) : cert ? `<b>${dmy(cert.valid_until)}</b><small class="sub">ใบ Cert ใช้ได้ถึง</small>` : '<b class="sub">ไม่มีแผน CAL</b><small class="sub">-</small>')}
   </div>`;
 }
 // ข้อมูลเครื่องทั้งหมด
@@ -751,6 +753,7 @@ const VIEWS = {
           ${kv('วิธีการแก้ไข', esc(q.fix_detail))}${kv('สาเหตุ', esc(q.root_cause))}${kv('อะไหล่ที่ใช้', esc(q.parts_used))}
           ${kv('ค่าใช้จ่าย', money(q.cost_thb))}${kv('เริ่ม', fd(q.start_at))}${kv('เสร็จ', fd(q.end_at))}${kv('ระยะเวลา / Downtime', q.downtime_min != null ? q.downtime_min + ' นาที' : '')}
           ${kv('ปิดงานโดย', esc(nm(q.closed_by)))}</dl></div>` : ''}
+        ${(() => { const r = (D.cal || []).find(x => x.request_id === q.id); return r ? `<div class="box"><div class="dash-h"><h3>ผลสอบเทียบ</h3>${calPill(r)}</div>${calDetail(r)}</div>` : ''; })()}
         </div>`],
           ['files', 'ไฟล์แนบ', att ? `<div class="box"><div class="atts">${att}</div></div>` : '<div class="empty">ยังไม่มีไฟล์แนบ</div>', nAtt || null],
           ['log', 'ประวัติ', `<div class="box"><ul class="timeline">${S.logs.map(l => `<li>${avatar(l.actor, 's')}<div>${esc(l.action)}<small>${esc(nm(l.actor))} · ${fd(l.at)}</small></div></li>`).join('') || '<li><div class="sub">—</div></li>'}</ul></div>`, nLog || null]])}
@@ -853,9 +856,10 @@ const VIEWS = {
     const open = D.requests.filter(q => OPEN(q.status) && repair(q) && (!q.machine_no || mset.has(q.machine_no)) && (f === 'all' || q.machine_no));
     const plan = planList().filter(x => mset.has(x.m.machine_no));
     const calLate = new Set(plan.filter(x => x.kind === 'CAL' && x.days < 0).map(x => x.m.machine_no));
-    const st = m => { const js = open.filter(q => q.machine_no === m.machine_no); return js.some(q => q.machine_down) ? 'down' : calLate.has(m.machine_no) ? 'cal' : js.length ? 'issue' : 'ok'; };
-    const cnt = { ok: 0, issue: 0, down: 0, cal: 0 }; ms.forEach(m => cnt[st(m)]++);
-    const SM = [['ok', 'พร้อมใช้งาน', 'ไม่มีงานซ่อมค้าง'], ['issue', 'ใช้ได้ มีงานค้าง', 'แจ้งซ่อมแล้ว เครื่องยังใช้งานได้'], ['down', 'หยุดซ่อม', 'เครื่องหยุด รอซ่อมหรือกำลังซ่อม'], ['cal', 'CAL เกินกำหนด', 'งดใช้ผลทดสอบจนกว่าจะสอบเทียบ']];
+    const st = m => { const js = open.filter(q => q.machine_no === m.machine_no); return calBan(m.machine_no) ? 'ban' : js.some(q => q.machine_down) ? 'down' : calLate.has(m.machine_no) ? 'cal' : js.length ? 'issue' : 'ok'; };
+    const cnt = { ok: 0, issue: 0, down: 0, cal: 0, ban: 0 }; ms.forEach(m => cnt[st(m)]++);
+    const SM = [['ok', 'พร้อมใช้งาน', 'ไม่มีงานซ่อมค้าง'], ['issue', 'ใช้ได้ มีงานค้าง', 'แจ้งซ่อมแล้ว เครื่องยังใช้งานได้'], ['down', 'หยุดซ่อม', 'เครื่องหยุด รอซ่อมหรือกำลังซ่อม'], ['cal', 'CAL เกินกำหนด', 'งดใช้ผลทดสอบจนกว่าจะสอบเทียบ'], ...(cnt.ban ? [['ban', 'ห้ามใช้', 'สอบเทียบไม่ผ่าน']] : [])];
+    const banRows = ms.map(m => calBan(m.machine_no)).filter(Boolean);
     const waitOf = q => q.hold_reason ? 'พักงาน · ' + q.hold_reason : SL[q.status];
     const downRows = open.filter(q => q.machine_down).sort((a, b) => new Date(a.down_since || a.created_at) - new Date(b.down_since || b.created_at));
     const now = new Date(), d30 = now - 30 * 864e5, mon0 = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -881,6 +885,7 @@ const VIEWS = {
     <section class="box dash-sec"><div class="dash-h"><h2>สถานะเครื่องจักร</h2><span class="sub">${ms.length} เครื่องที่ใช้งาน · ไม่นับเครื่อง Inactive</span></div>
       <div class="dash-bar" role="img" aria-label="${SM.map(([k, l]) => l + ' ' + cnt[k]).join(' · ')}">${SM.map(([k]) => cnt[k] ? `<i class="ms-${k}" style="flex:${cnt[k]} 1 0"></i>` : '').join('')}</div>
       <div class="dash-tiles">${SM.map(([k, l, h]) => `<div class="dash-tile"><span><i class="dot ms-${k}"></i>${l}</span><b data-count="${cnt[k]}">${cnt[k]}</b><small>${h}</small></div>`).join('')}</div>
+      ${banRows.length ? `<h3 class="sec">ห้ามใช้ · สอบเทียบไม่ผ่าน (${banRows.length})</h3><div class="tbl-wrap"><table><thead><tr><th>เครื่อง</th><th>วันที่สอบเทียบ</th><th>จุดที่ไม่ผ่าน</th><th>หมายเหตุ</th></tr></thead><tbody>${banRows.map(r => `<tr class="click" data-scan="${esc(r.machine_no)}"><td><b class="mono">${esc(r.machine_no)}</b><br><span class="sub">${esc(M(r.machine_no).machine_name || '')}</span></td><td class="num">${dmy(r.cal_date)}</td><td>${esc(calNgText(r) || '-')}</td><td>${esc(r.note || '-')}</td></tr>`).join('')}</tbody></table></div>` : ''}
       <h3 class="sec">เครื่องที่หยุดอยู่ตอนนี้ · รออะไร (${downRows.length})</h3>
       ${downRows.length ? `<div class="tbl-wrap"><table><thead><tr><th>เครื่อง</th><th>อาการ</th><th>หยุดมาแล้ว</th><th>กำลังรอ</th><th>ผู้ดำเนินการถัดไป</th><th>ความเร่งด่วน</th><th>กำหนดเสร็จ</th></tr></thead><tbody>
       ${downRows.map(q => `<tr class="click" data-open="${esc(q.id)}"><td><b class="mono">${esc(q.machine_no)}</b><br><span class="sub">${esc(M(q.machine_no).machine_name || '')}</span></td><td>${esc(String(q.symptom || '').slice(0, 70))}<br><span class="sub folio">${esc(q.id)}</span></td><td class="num">${dur(now - new Date(q.down_since || q.created_at))}</td><td><span class="pill s-wait">${esc(waitOf(q))}</span></td><td>${esc(ownerText(q))}</td><td><span class="u-${esc(q.urgency)}">${esc(q.urgency)}</span></td><td>${dueBadge(q) || '<span class="sub">ไม่นับกำหนด</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">ไม่มีเครื่องหยุดตอนนี้</div>'}
@@ -992,8 +997,10 @@ const VIEWS = {
         D.hasMPhotos ? `<label class="mi" for="mpAdd">เพิ่มรูปเครื่อง</label>` : '',
         D.hasParts ? `<button class="mi" data-vlink="${esc(m.machine_no)}">+ Vendor</button>` : '',
         D.hasParts && canCreate() ? `<button class="mi" data-missue="${esc(m.machine_no)}">เบิกอะไหล่ใช้กับเครื่องนี้</button>` : ''])}</div>
+    ${calBanBox(m, true)}
     ${mSummary(m, open, plan, docs)}
     <div class="mtop">${machineGallery(m)}${mInfo(m, plan)}</div>
+    ${calCard(m)}
     ${mDocs(m, docs)}
     ${ckCard(m)}
     ${machineContacts(m)}
@@ -1497,7 +1504,7 @@ function actions(q) {
         html += box('นัด Vendor เข้าดำเนินการ', `<div class="form"><div class="field"><label for="vdDate">วันนัด Vendor</label><input id="vdDate" class="inp" type="date" value="${esc(q.vendor_date || '')}"></div></div><div class="btns" style="margin-top:12px"><button class="btn" data-act="vendor_date">บันทึกวันนัด</button></div>`);
         const needCert = q.job_type === 'pmcal' && q.pmcal_kind === 'CAL', hasCert = (q.attachments || []).some(a => a.kind === 'cert');
         const certField = needCert ? `<div class="field full cert-f"><label for="pvCert">ใบ Certificate การสอบเทียบ ${hasCert ? '(แนบไว้แล้ว · แนบเพิ่มได้)' : '*'}</label><input id="pvCert" class="inp" type="file" accept=".pdf,image/*" multiple><span class="hint">ไฟล์ PDF หรือรูปถ่ายใบ Certificate จาก Vendor · บังคับสำหรับงาน CAL</span></div>` : '';
-        html += box('สรุปผลก่อนปิดงาน', q.po_no ? closeFields('pv', q) + certField + `<div class="btns" style="margin-top:12px"><button class="btn ok" data-act="close_special">สรุปและปิดงาน</button></div>` : '<div class="note">ปิดงานได้หลังจาก Admin บันทึกเลขที่ PO แล้ว</div>');
+        html += box('สรุปผลก่อนปิดงาน', q.po_no ? closeFields('pv', q) + certField + (needCert && D.hasCal ? `<p class="cr-h">ผลสอบเทียบ</p>${calFields(q.machine_no, q)}` : '') + `<div class="btns" style="margin-top:12px"><button class="btn ok" data-act="close_special">สรุปและปิดงาน</button></div>` : '<div class="note">ปิดงานได้หลังจาก Admin บันทึกเลขที่ PO แล้ว</div>');
       }
       return html || waitNote();
     }
@@ -1987,8 +1994,11 @@ async function act(a) {
         patch = readClose(pre); if (!patch) return;
         const isCal = a === 'close_special' && q.job_type === 'pmcal' && q.pmcal_kind === 'CAL';
         if (isCal && !filesOf('pvCert').length && !(q.attachments || []).some(x => x.kind === 'cert')) return toast('งาน CAL ต้องแนบใบ Certificate ก่อนปิดงาน');
+        const calR = isCal && D.hasCal ? readCal() : null; if (isCal && D.hasCal && !calR) return;
+        if (calR) patch.cal_result = calR;
         patch.attachments = [...(q.attachments || []), ...await uploadFiles(q.id, 'close', filesOf(pre + 'Files')), ...(isCal ? await uploadFiles(q.id, 'cert', filesOf('pvCert')) : [])];
         log = 'สรุปผลและปิดงาน · ' + patch.fix_detail; msg = 'ปิดงานแล้ว';
+        if (calR) { log += ` · ผลสอบเทียบ: ${CALV[calR.verdict][0]}`; if (calR.verdict === 'fail') msg = `ปิดงานแล้ว · เครื่อง ${q.machine_no} ขึ้นสถานะห้ามใช้`; }
         if (q.job_type === 'pmcal') log += ` · อัปเดต ${q.pmcal_kind} ล่าสุดของเครื่องอัตโนมัติ`;
         break;
       }
@@ -2182,9 +2192,9 @@ async function qcPage() {
   try { const { data, error } = await sb.rpc('qr_check_form', { p_key: QC_KEY }); if (error) throw error; f = data; }
   catch (e) { return shell(`<div class="qc-card"><div class="err">เชื่อมต่อระบบไม่ได้ ลองใหม่อีกครั้ง</div><button class="btn" onclick="location.reload()">ลองใหม่</button></div>`); }
   if (f.error) return shell(`<div class="qc-card"><div class="err">${esc(f.error)}</div></div>`);
-  const head = `<div class="qc-m"><b class="mono">${esc(f.machine_no)}</b><span>${esc(f.machine_name || '')}</span><small class="sub">${esc(f.location || '')} · ${dmy(todayIso())}</small></div>`;
+  const head = `<div class="qc-m"><b class="mono">${esc(f.machine_no)}</b><span>${esc(f.machine_name || '')}</span><small class="sub">${esc(f.location || '')} · ${dmy(todayIso())}</small></div>${f.cal_ban ? `<div class="ban" role="alert"><b>ห้ามใช้เครื่องนี้</b><span>สอบเทียบไม่ผ่าน ${dmy(f.cal_ban)} · ติดต่อหัวหน้างาน</span></div>` : ''}`;
   const doneBox = d => `<div class="qc-card qc-done ${d.ng ? 'ng' : 'ok'}">${head}<div class="qc-res">${d.ng ? `<b class="bad-t">พบ NG ${d.ng} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>'}<span>ตรวจแล้ววันนี้ โดย ${esc(d.by)} · ${hhmm(d.at)} น.</span></div>
-    ${d.ng ? '<p class="qc-warn">แจ้งหัวหน้างานทันที และอย่าเดินเครื่องจนกว่าจะได้รับอนุญาต · ผลตรวจขึ้นในระบบให้ Foreman Shift แจ้งซ่อมต่อแล้ว</p>' : '<p class="sub">ใช้งานเครื่องได้ตามปกติ</p>'}</div>`;
+    ${d.ng ? '<p class="qc-warn">แจ้งหัวหน้างานทันที และอย่าเดินเครื่องจนกว่าจะได้รับอนุญาต · ผลตรวจขึ้นในระบบให้ Foreman Shift แจ้งซ่อมต่อแล้ว</p>' : f.cal_ban ? '' : '<p class="sub">ใช้งานเครื่องได้ตามปกติ</p>'}</div>`;
   if (f.done) return shell(doneBox(f.done));
   if (!f.template) return shell(`<div class="qc-card">${head}<div class="empty">เครื่องนี้ยังไม่มีแบบฟอร์มตรวจประจำวัน</div></div>`);
   const all = f.template.items || [], items = all.filter(it => it.due !== false); let nm0 = '';
@@ -2217,6 +2227,7 @@ function ckForm(no) {
   if (!items.length) return toast('รอบนี้ตรวจครบทุกหัวข้อแล้ว');
   modal(`<div class="h-row" style="margin:0 0 4px"><h2 style="margin:0;flex:1">ตรวจก่อนใช้งาน · ${esc(no)}</h2><button class="btn ghost" data-close>ปิด</button></div>
     <p class="sub" style="margin-top:0">${esc(m.machine_name || '')} · ${esc(t.name)} · ${dmy(todayIso())} · ผู้ตรวจ ${esc(nm(S.me.email))}${skipped ? ` · อีก ${skipped} ข้อ ตรวจแล้วในรอบสัปดาห์ / เดือนนี้` : ''}</p>
+    ${calBanBox(m)}
     ${items.some(i => i.k !== 'num') ? '<button class="btn ghost sm" id="ckAllOk">ข้อที่ยังไม่เลือก → OK ทั้งหมด</button>' : ''}
     ${ckItems(items)}
     <div class="field"><label for="ckNote">หมายเหตุ (ถ้ามี)</label><textarea id="ckNote" class="inp" rows="2"></textarea></div>
@@ -2363,9 +2374,125 @@ function opHome() {
 function opScan(m) {
   const ph = (D.mphotos || []).filter(x => x.machine_no === m.machine_no).sort((a, b) => (b.is_main ? 1 : 0) - (a.is_main ? 1 : 0))[0];
   return `<div class="h-row"><h1>${esc(m.machine_no)} · ${esc(m.machine_name || '')}</h1><span class="sp"></span><button class="btn ghost" data-newfor="${esc(m.machine_no)}">${IC.new}<span>แจ้งซ่อมเครื่องนี้</span></button></div>
+    ${calBanBox(m)}
     ${ph ? `<div class="minfo-ph op-ph">${imgTag(ph.path, 'รูปเครื่อง ' + m.machine_no)}</div>` : ''}
     <div class="mcard">${[['Location', m.location], ['Type', m.machine_type], ['Model', m.model]].filter(x => x[1]).map(([k, v]) => `<div><span>${k}</span>${esc(v)}</div>`).join('')}</div>
     ${ckOf(m) && m.status !== 'Inactive' ? ckCard(m) + `<h3 class="sec">ผลตรวจย้อนหลัง</h3>${ckHistory(m.machine_no)}` : '<div class="empty">เครื่องนี้ไม่ต้องตรวจก่อนใช้งานประจำวัน</div>'}`;
+}
+
+/* ---------- ผลสอบเทียบ (CAL): ค่าที่วัดได้เทียบเกณฑ์ · ผลล่าสุดไม่ผ่าน = ห้ามใช้เครื่อง ---------- */
+const CALV = { pass: ['ผ่าน', 's-confirm'], limited: ['ผ่านแบบจำกัดการใช้', 's-wait'], fail: ['ไม่ผ่าน · ห้ามใช้', 's-rej'] };
+const calOf = no => (D.cal || []).filter(r => r.machine_no === no);      // ใหม่ก่อน
+const calBan = no => { const r = calOf(no)[0]; return r && r.verdict === 'fail' ? r : null; };
+const calShow = m => D.hasCal && !!(m.cal_interval_month || m.cal_last_date || calOf(m.machine_no).length);
+const canCal = m => D.hasCal && !isOp() && (canFD(m.machine_no) || m.responsibility === S.me.email);
+const calPill = r => `<span class="pill ${CALV[r.verdict][1]}">${CALV[r.verdict][0]}</span>`;
+const n6 = v => v == null || v === '' ? '-' : String(+Number(v).toFixed(6));
+const calLimit = p => p.tk === 'pct' ? Math.abs(p.ref) * p.tol / 100 : Number(p.tol);
+const calOk = p => Math.abs(p.read - p.ref) <= calLimit(p) + 1e-9;
+const calNgText = r => (r.points || []).filter(p => !p.ok).map(p => `${p.t} ที่ ${n6(p.ref)} ${p.u || ''} อ่านได้ ${n6(p.read)} (เกณฑ์ ±${n6(p.tol)}${p.tk === 'pct' ? '%' : ''})`).join(' / ');
+function calBanBox(m, act) {
+  const r = calBan(m.machine_no), last = calOf(m.machine_no)[0];
+  if (!r) return last?.verdict === 'limited' ? `<div class="ban lim" role="note"><b>ใช้ได้แบบจำกัด</b><span>${esc(last.note || '')} · สอบเทียบ ${dmy(last.cal_date)}</span></div>` : '';
+  const fixing = D.requests.some(q => q.machine_no === m.machine_no && OPEN(q.status) && !['pmcal', 'purchase'].includes(q.job_type));
+  return `<div class="ban" role="alert"><b>ห้ามใช้เครื่องนี้</b><span>สอบเทียบไม่ผ่าน ${dmy(r.cal_date)}${r.note ? ' · ' + esc(r.note) : ''}</span><small>ใช้ได้อีกครั้งเมื่อบันทึกผลสอบเทียบใหม่ที่ผ่าน</small>
+    ${act && canReport() && !fixing ? `<button class="btn sm" data-calrep="${esc(r.id)}">แจ้งซ่อมจากผลสอบเทียบ</button>` : act && fixing ? '<small>มีใบแจ้งซ่อมเปิดอยู่แล้ว</small>' : ''}</div>`;
+}
+function calCard(m) {
+  if (!calShow(m)) return '';
+  const rs = calOf(m.machine_no);
+  return `<section class="box" id="mCal"><div class="dash-h"><h3>ผลสอบเทียบ (${rs.length})</h3>${canCal(m) ? `<button class="btn ghost sm" data-calnew="${esc(m.machine_no)}">+ บันทึกผลสอบเทียบ</button>` : ''}</div>
+    ${rs.length ? `<div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>ผล</th><th>จุดที่วัด</th><th>เลขที่ Certificate</th><th>ผู้สอบเทียบ</th></tr></thead><tbody>${rs.map(r => `<tr class="click" data-calres="${esc(r.id)}"><td class="num"><a href="#" class="folio" onclick="return false">${dmy(r.cal_date)}</a></td><td>${calPill(r)}</td><td>${r.points.length ? `${r.points.length} จุด${r.ng_count ? ` · <b class="bad-t">ไม่ผ่าน ${r.ng_count}</b>` : ''}` : '<span class="sub">ไม่ได้กรอก</span>'}</td><td class="mono">${esc(r.cert_no || '-')}</td><td>${esc(r.lab || '-')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">ยังไม่มีผลสอบเทียบในระบบ</div>'}</section>`;
+}
+function calDetail(r) {
+  return `<dl class="kv">${[['วันที่สอบเทียบ', dmy(r.cal_date)], ['เลขที่ Certificate', esc(r.cert_no || '-')], ['ผู้สอบเทียบ', esc(r.lab || '-')], ['หมายเหตุ', esc(r.note || '-')], ['บันทึกโดย', `${esc(nm(r.actor))} · ${fd(r.created_at)}`]].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+    ${r.points.length ? `<div class="tbl-wrap"><table class="cal-t"><thead><tr><th>รายการ</th><th class="num">ค่ามาตรฐาน</th><th class="num">อ่านได้</th><th class="num">ค่าผิดพลาด</th><th class="num">เกณฑ์</th><th class="num">ความไม่แน่นอน</th><th>ผล</th></tr></thead><tbody>${r.points.map(p => `<tr><td>${esc(p.t)}</td><td class="num">${n6(p.ref)} ${esc(p.u)}</td><td class="num">${n6(p.read)} ${esc(p.u)}</td><td class="num">${p.err > 0 ? '+' : ''}${n6(p.err)}</td><td class="num">±${n6(p.tol)}${p.tk === 'pct' ? '%' : ''}</td><td class="num">${p.unc == null ? '-' : '±' + n6(p.unc)}</td><td><span class="pill ${p.ok ? 's-confirm' : 's-rej'}">${p.ok ? 'ผ่าน' : 'ไม่ผ่าน'}</span></td></tr>`).join('')}</tbody></table></div>` : ''}`;
+}
+function calView(id) {
+  const r = (D.cal || []).find(x => String(x.id) === String(id)); if (!r) return;
+  modal(`<div class="h-row" style="margin:0 0 8px"><h2 style="margin:0;flex:1">ผลสอบเทียบ ${esc(r.machine_no)}</h2>${calPill(r)}<button class="btn ghost" data-close>ปิด</button></div>${calDetail(r)}
+    <div class="btns" style="margin-top:12px">${(r.files || []).map((f, i) => `<button class="btn ghost sm" data-calfile="${i}">เปิด ${esc(f.name)}</button>`).join('')}${r.request_id ? `<button class="btn ghost sm" id="calJob">ใบงาน ${esc(r.request_id)}</button>` : ''}${isAdmin() ? '<button class="btn ghost sm bad-t" id="calDel">ลบผลนี้</button>' : ''}</div>`, 'wide');
+  $$('#modal [data-calfile]').forEach(b => b.onclick = async () => { const { data, error } = await sb.storage.from('request-photos').createSignedUrl(r.files[b.dataset.calfile].path, 600); if (error) return fail(error); window.open(data.signedUrl, '_blank', 'noopener'); });
+  $('#calJob') && ($('#calJob').onclick = () => { closeModal(); openDetail(r.request_id); });
+  $('#calDel') && ($('#calDel').onclick = async e => {
+    const b = e.currentTarget; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'ยืนยันลบ? (รอบ CAL ของเครื่องไม่เปลี่ยน)'; return; }
+    const { error } = await sb.from('cal_results').delete().eq('id', r.id); if (error) return fail(error);
+    closeModal(); toast('ลบผลสอบเทียบแล้ว'); reload();
+  });
+}
+function calReport(id) {
+  const r = (D.cal || []).find(x => String(x.id) === String(id)); if (!r) return;
+  S.prefill = r.machine_no; S.prefillSym = `สอบเทียบไม่ผ่าน ${dmy(r.cal_date)}: ` + [calNgText(r), r.note].filter(Boolean).join(' · ');
+  closeModal(); S.view = 'new'; render(); window.scrollTo(0, 0);
+}
+const calRow = (p = {}) => `<div class="cr-row"><label class="cr-t"><span>รายการ / ย่าน</span><input class="inp" data-c="t" value="${esc(p.t || '')}" placeholder="เช่น แรงดึง"></label><label><span>หน่วย</span><input class="inp" data-c="u" value="${esc(p.u || '')}" placeholder="N"></label>
+  ${[['ref', 'ค่ามาตรฐาน', p.ref], ['read', 'ค่าที่อ่านได้', p.read], ['tol', 'เกณฑ์ ±', p.tol]].map(([k, l, v]) => `<label><span>${l}</span><input class="inp" data-c="${k}" type="number" step="any" ${k === 'tol' ? 'min="0"' : ''} value="${v ?? ''}"></label>`).join('')}
+  <label><span>เกณฑ์เป็น</span><select class="inp" data-c="tk"><option value="abs">ตามหน่วย</option><option value="pct" ${p.tk === 'pct' ? 'selected' : ''}>% มาตรฐาน</option></select></label><label><span>ความไม่แน่นอน ±</span><input class="inp" data-c="unc" type="number" step="any" min="0" value="${p.unc ?? ''}"></label>
+  <div class="cr-end"><b class="cr-res" aria-live="polite">-</b><button type="button" class="attx" data-crdel aria-label="ลบจุดนี้">×</button></div></div>`;
+// ช่องกรอกผล: จุดวัดและเกณฑ์ดึงจากครั้งก่อน เหลือกรอกแค่ค่าที่อ่านได้
+function calFields(no, q) {
+  const prev = calOf(no).find(r => r.points.length), pts = prev ? prev.points.map(p => ({ t: p.t, u: p.u, ref: p.ref, tol: p.tol, tk: p.tk })) : [{}];
+  return `<div class="form"><div class="field"><label for="crDate">วันที่สอบเทียบ (ตามใบ Certificate) *</label><input id="crDate" class="inp" type="date" max="${todayStr()}" value="${q?.vendor_date && q.vendor_date <= todayStr() ? q.vendor_date : ''}"></div>
+    <div class="field"><label for="crCert">เลขที่ Certificate</label><input id="crCert" class="inp"></div>
+    <div class="field"><label for="crLab">ผู้สอบเทียบ / Lab</label><input id="crLab" class="inp" value="${esc(q?.vendor || calOf(no)[0]?.lab || '')}"></div></div>
+    <p class="sub" style="margin:10px 0 6px">${prev ? `จุดวัดและเกณฑ์ดึงมาจากครั้งก่อน (${dmy(prev.cal_date)}) กรอกค่าที่อ่านได้ใหม่` : 'กรอกจุดวัดตามใบ Certificate ครั้งหน้าระบบจะดึงจุดและเกณฑ์มาให้'} · ผ่านเมื่อผลต่างไม่เกินเกณฑ์ (ไม่นำความไม่แน่นอนมาคิด)</p>
+    <div id="crRows">${pts.map(calRow).join('')}</div><button type="button" class="btn ghost sm" id="crAdd">+ เพิ่มจุดวัด</button>
+    <div class="form" style="margin-top:12px"><div class="field"><label for="crVerdict">สรุปผล *</label><select id="crVerdict" class="inp"><option value="">— เลือกผล —</option>${Object.entries(CALV).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></div>
+    <div class="field"><label for="crNote" id="crNoteL">หมายเหตุ</label><input id="crNote" class="inp"></div></div>`;
+}
+const crRead = el => { const o = {}; el.querySelectorAll('[data-c]').forEach(i => { const v = i.value.trim(); o[i.dataset.c] = ['ref', 'read', 'tol', 'unc'].includes(i.dataset.c) ? (v === '' ? null : Number(v)) : v; }); return o; };
+const crFull = p => p.ref != null && p.read != null && p.tol != null;
+function calWire() {
+  const box = $('#crRows'), vd = $('#crVerdict'); let touched = false;
+  const upd = () => {
+    const ps = [...box.children].map(el => { const p = crRead(el), r = el.querySelector('.cr-res'), f = crFull(p), k = f && calOk(p); r.textContent = f ? (k ? 'ผ่าน' : 'ไม่ผ่าน') : '-'; r.className = 'cr-res ' + (f ? (k ? 'ok-t' : 'bad-t') : 'sub'); return f ? k : null; });
+    const ng = ps.includes(false);
+    vd.querySelector('[value=pass]').disabled = ng;
+    if (!touched || (ng && vd.value === 'pass')) vd.value = ng ? 'fail' : ps.length && ps.every(x => x === true) ? 'pass' : '';
+    $('#crNoteL').textContent = vd.value === 'limited' ? 'ช่วงหรือเงื่อนไขที่ใช้ได้ *' : vd.value === 'fail' && !ng ? 'เหตุผลที่ไม่ผ่าน *' : 'หมายเหตุ';
+  };
+  box.oninput = box.onchange = upd;
+  box.onclick = e => { const x = e.target.closest('[data-crdel]'); if (x) { x.closest('.cr-row').remove(); upd(); } };
+  $('#crAdd').onclick = () => { const l = box.lastElementChild ? crRead(box.lastElementChild) : {}; box.insertAdjacentHTML('beforeend', calRow({ t: l.t, u: l.u, tol: l.tol, tk: l.tk })); upd(); };
+  vd.onchange = () => { touched = true; upd(); };
+  upd();
+}
+function readCal() {
+  const v = id => $('#' + id).value.trim(), no = m => { toast(m); return null; };
+  if (!v('crDate')) return no('กรอกวันที่สอบเทียบ');
+  if (v('crDate') > todayStr()) return no('วันที่สอบเทียบเป็นวันในอนาคตไม่ได้');
+  const points = [];
+  for (const [i, el] of [...$('#crRows').children].entries()) {
+    const p = crRead(el);
+    if (!p.t && p.ref == null && p.read == null && p.tol == null) continue;      // แถวว่าง
+    if (!p.t || !crFull(p)) return no(`จุดที่ ${i + 1} กรอกไม่ครบ (รายการ ค่ามาตรฐาน ค่าที่อ่านได้ เกณฑ์) หรือกด × เพื่อลบจุดนี้`);
+    if (p.tol < 0 || p.unc < 0) return no(`จุดที่ ${i + 1} เกณฑ์และความไม่แน่นอนต้องไม่ติดลบ`);
+    points.push(p);
+  }
+  const verdict = v('crVerdict'), ng = points.some(p => !calOk(p));
+  if (!verdict) return no('เลือกสรุปผลสอบเทียบ');
+  if (verdict === 'limited' && !v('crNote')) return no('ระบุช่วงหรือเงื่อนไขที่ใช้งานได้');
+  if (verdict === 'fail' && !ng && !v('crNote')) return no('ระบุเหตุผลที่ไม่ผ่าน');
+  return { cal_date: v('crDate'), cert_no: v('crCert') || null, lab: v('crLab') || null, points, verdict, note: v('crNote') || null };
+}
+// บันทึกผลจากหน้าเครื่อง (ผลย้อนหลัง หรือสอบเทียบใหม่หลังซ่อม ที่ไม่ได้ผ่านใบงาน CAL)
+function calForm(no) {
+  const m = M(no), job = D.requests.find(q => q.machine_no === no && q.job_type === 'pmcal' && q.pmcal_kind === 'CAL' && OPEN(q.status));
+  modal(`<div class="h-row" style="margin:0 0 4px"><h2 style="margin:0;flex:1">บันทึกผลสอบเทียบ · ${esc(no)}</h2><button class="btn ghost" data-close>ปิด</button></div><p class="sub" style="margin-top:0">${esc(m.machine_name || '')}</p>
+    ${job ? `<div class="note" style="margin-bottom:10px">มีใบงาน CAL ${esc(job.id)} เปิดอยู่ ถ้าเป็นผลของรอบนี้ ให้กรอกตอนปิดใบงาน ไม่ต้องกรอกที่นี่</div>` : ''}
+    ${calFields(no)}<div class="field" style="margin-top:10px"><label for="crFiles">ใบ Certificate (PDF / รูป)</label><input id="crFiles" class="inp" type="file" accept=".pdf,image/*" multiple></div>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="crGo">บันทึกผลสอบเทียบ</button></div>`, 'wide');
+  calWire();
+  $('#crGo').onclick = async () => {
+    const r = readCal(); if (!r) return;
+    const go = $('#crGo'); go.disabled = true;
+    try {
+      const files = await uploadFiles('cal/' + no.replace(/[^\w.\-]+/g, '_'), 'cert', filesOf('crFiles'));
+      const { error } = await sb.from('cal_results').insert({ machine_no: no, ...r, files }); if (error) throw error;
+      closeModal(); await reload();
+      const ban = calBan(no); toast(ban ? `บันทึกแล้ว · เครื่อง ${no} ขึ้นสถานะห้ามใช้` : 'บันทึกผลสอบเทียบแล้ว');
+    } catch (e) { go.disabled = false; fail(e); }
+  };
 }
 
 /* ---------- แผนผังโรงงาน: หมุดเครื่อง สีตามผลตรวจก่อนใช้งานวันนี้ ---------- */
@@ -3276,7 +3403,7 @@ async function backupAll() {
     const flat = rows => rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v != null && typeof v === 'object' ? JSON.stringify(v) : v])));
     const wb = XLSX.utils.book_new();
     const tx = D.hasParts ? ((await sb.from('part_tx').select('*').order('at')).data || []) : [];
-    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors]]
+    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []]]
       .forEach(([n, rows]) => XLSX.utils.book_append_sheet(wb, rows.length ? XLSX.utils.json_to_sheet(flat(rows)) : XLSX.utils.aoa_to_sheet([['(ไม่มีข้อมูล)']]), n));
     XLSX.writeFile(wb, 'CAPD-Backup-' + todayStr() + '.xlsx');
     toast(`สำรองแล้ว: ใบงาน ${D.requests.length} · ประวัติ ${(logs || []).length} · เครื่อง ${D.machines.length} · ผู้ใช้ ${D.profiles.length}`);
@@ -3357,6 +3484,10 @@ function bind() {
   $$('[data-dash]').forEach(b => b.onclick = () => { S.dashType = b.dataset.dash; render(); });
   $('#dashPrint') && ($('#dashPrint').onclick = () => window.print());
   $$('[data-newfor]').forEach(b => b.onclick = () => { S.prefill = b.dataset.newfor; S.view = 'new'; render(); window.scrollTo(0, 0); });
+  $$('[data-calnew]').forEach(b => b.onclick = () => calForm(b.dataset.calnew));
+  $$('[data-calres]').forEach(b => b.onclick = () => calView(b.dataset.calres));
+  $$('[data-calrep]').forEach(b => b.onclick = () => calReport(b.dataset.calrep));
+  if ($('#main #crRows')) calWire();
   $$('[data-qr]').forEach(b => b.onclick = () => printQR([M(b.dataset.qr)]));
   $$('[data-tag]').forEach(b => b.onclick = () => { const [no, kind] = b.dataset.tag.split('|'); const m = M(no); printTags(kind ? [{ m, kind }] : tagsFor(m)); });
   $$('[data-tagjob]').forEach(b => b.onclick = () => { const q = D.requests.find(x => x.id === S.sel); if (q) printTags([{ m: M(q.machine_no), kind: q.pmcal_kind || 'PM', q: q.status === 'closed' ? q : null }]); });

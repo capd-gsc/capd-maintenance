@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path'), { execFileSync, spawnSync } = require('child_process');
 const { Client } = require('pg');
 const env = require('./lib/env.js');
-const OUT = path.join(__dirname, 'out');
+const OUT = process.env.CAPD_TEST_OUT || path.join(__dirname, 'out');   // รันหลายชุดพร้อมกัน: ตั้ง CAPD_TEST_DB และ CAPD_TEST_OUT ให้ไม่ซ้ำกัน
 
 // ติดตั้งใหม่ = supabase/install.sql · อัปเดต = ฐานข้อมูลรุ่นก่อน (tests/sql/legacy = ไฟล์ที่ใช้จริงก่อน 14 พ.ย. 2026) แล้วรัน install.sql ทับ
 const LEGACY = ['schema.sql', 'trial_open_access.sql', 'setup_v3_trial.sql'];
@@ -28,6 +28,7 @@ const SUITES = [
   { name: '18-check-frequency', mode: 'trial' },
   { name: '19-admin-excel', mode: 'trial' },
   { name: '20-cal-filter', mode: 'trial' },
+  { name: '21-cal-results', mode: 'trial' },
   { name: '13-upgrade-legacy-db', mode: 'upgrade' },
   { name: '12-parts-purchase', mode: 'upgrade', label: '12-parts (after upgrade)' }
 ];
@@ -66,7 +67,7 @@ async function resetDb(mode) {
   let globalRoot = ''; try { globalRoot = execFileSync('npm', ['root', '-g'], { encoding: 'utf8' }).trim(); } catch (e) {}
   const NODE_PATH = [path.join(__dirname, 'node_modules'), globalRoot].filter(Boolean).join(path.delimiter);
   let totalPass = 0, totalFail = 0;
-  for (const s of SUITES.filter(x => !only || x.name.includes(only))) {
+  for (const s of SUITES.filter(x => !only || only.split(',').some(k => x.name.includes(k)))) {
     let pass = 0, fail = [], extra = '';
     try {
       const blocked = await resetDb(s.mode);
