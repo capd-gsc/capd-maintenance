@@ -1166,3 +1166,8 @@ details.more .mi.bad-t{color:var(--bad)}
 .snl{margin:0;padding-left:18px;display:grid;gap:4px}.bg{margin:0}.bgb{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--idle-bg);margin:10px 0 6px}.bgb i{background:var(--p)}.bgb u{background:var(--warn);opacity:.6}
 .rv{border:0;padding:0;margin:0 0 12px;display:flex;flex-wrap:wrap;gap:8px}.rv legend{font-weight:600;margin-bottom:6px;padding:0}.rv input{position:absolute;opacity:0}.rv span{display:grid;place-items:center;width:46px;height:44px;border:1px solid var(--line);border-radius:10px;cursor:pointer}.rv input:checked+span{background:var(--p);color:var(--p-ink,#fff);border-color:var(--p);font-weight:700}.rv input:focus-visible+span{outline:2px solid var(--p);outline-offset:2px}
 .wi{margin-bottom:12px}.wi small{display:block;margin-top:2px}.wi-o{color:var(--p);flex:none}
+/* ใครใช้เครื่องไหนได้ */
+.cw{display:inline-block;padding:3px 10px;margin:2px 6px 2px 0;border-radius:999px;background:var(--ok-bg);color:var(--ok);font-weight:600;font-size:14px}.cw.train{background:var(--warn-bg);color:var(--warn)}.cw small{font-weight:400}.cw-w{margin-top:6px}
+.cw-l{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;align-items:baseline;padding:4px 0}.cw-l>b{font-size:14px}
+.sk{display:flex;align-items:center;gap:10px;padding:5px 0}.sk[hidden]{display:none}.sk span{flex:1;min-width:0;overflow-wrap:anywhere}.sk .inp{width:auto;flex:none}
+.cw-l .bad-t{color:var(--bad);font-size:14px}

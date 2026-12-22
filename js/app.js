@@ -230,6 +230,7 @@ async function loadAll() {
   const d30 = new Date(Date.now() - 30 * 864e5).toISOString(), op = !S.me || S.me.role === 'operator', none = { data: [] };
   const [ms, bk, sn, ct2, bg, vr] = await Promise.all([sb.rpc('machine_states'), sb.from('bookings').select('*').gte('end_at', d30).order('start_at'), sb.from('shift_notes').select('*').gte('shift_date', d30.slice(0, 10)).order('created_at', { ascending: false }),
     op ? none : sb.from('contracts').select('*').order('end_date'), op ? none : sb.from('budgets').select('*'), op ? none : sb.from('vendor_reviews').select('*')]);
+  const [cw, ck2] = await Promise.all([sb.from('crew').select('*').order('name'), sb.from('crew_skills').select('*')]); D.hasCrew = !cw.error && !ck2.error; D.crew = cw.data || []; D.skills = ck2.data || [];
   D.hasOps = !ms.error && !bk.error; D.states = ms.error ? {} : ms.data || {}; D.bookings = bk.data || []; D.shifts = sn.data || []; D.contracts = ct2.data || []; D.budgets = bg.data || []; D.reviews = vr.data || [];
   const fp = await sb.from('floor_plans').select('*').order('sort'); D.hasMap = !fp.error; D.plans = fp.error ? [] : fp.data;
   if (D.hasChecklist) { const d0 = new Date(); d0.setDate(d0.getDate() - 60); const cr = await sb.from('checklist_runs').select('*').gte('run_date', d0.toISOString().slice(0, 10)).order('created_at', { ascending: false }); D.ckRuns = cr.error ? [] : cr.data; } else D.ckRuns = [];
@@ -395,18 +396,18 @@ async function enter(session) {
 }
 
 /* =================== SHELL =================== */
-const NAV_ICON = { booking: 'cal', shift: 'list', vscore: 'approve', contracts: 'docs', repeat: 'dash', budget: 'report', guides: 'docs', dash: 'report', vendors: 'user', map: 'map', checks: 'approve', home: 'home', new: 'new', list: 'list', approve: 'approve', flow: 'flow', machine: 'machine', parts: 'parts', cal: 'cal', docs: 'docs', report: 'report', admin: 'admin' };
+const NAV_ICON = { crew: 'approve', booking: 'cal', shift: 'list', vscore: 'approve', contracts: 'docs', repeat: 'dash', budget: 'report', guides: 'docs', dash: 'report', vendors: 'user', map: 'map', checks: 'approve', home: 'home', new: 'new', list: 'list', approve: 'approve', flow: 'flow', machine: 'machine', parts: 'parts', cal: 'cal', docs: 'docs', report: 'report', admin: 'admin' };
 // เมนูหลัก 5 หมวด (แถบบนคอม · แถบล่างมือถือ) · item: [view, ชื่อ, คำอธิบาย, ตัวเลข, แท็บ 'group:key']
 const apprCount = () => D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
 function cats() {
-  if (isOp()) return [['op', 'ตรวจเครื่อง', [['home', 'หน้าหลัก', 'เครื่องที่ต้องตรวจวันนี้'], ...(D.hasMap ? [['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจ']] : []), ...(D.hasOps ? [['booking', 'จองเครื่อง', 'ดูคิวและจอง'], ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length]] : [])]]];
+  if (isOp()) return [['op', 'ตรวจเครื่อง', [['home', 'หน้าหลัก', 'เครื่องที่ต้องตรวจวันนี้'], ...(D.hasMap ? [['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจ']] : []), ...(D.hasOps ? [['booking', 'จองเครื่อง', 'ดูคิวและจอง'], ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length]] : []), ...(D.hasCrew ? [['crew', 'ใครใช้เครื่องไหนได้', 'แยกตามกะ A B C D']] : [])]]];
   const ck = D.hasChecklist;
   return [
     ['over', 'ภาพรวม', [['dash', 'ภาพรวม', 'สถานะเครื่อง · งานซ่อม · PM / CAL']]],
     ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, D.hasOps ? ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length] : null, ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
     ['plan', 'แผนบำรุงรักษา', [['cal', 'แผน PM / CAL', 'ปฏิทิน · พิมพ์ Tag · แผนรายปี', myReminders().length], ck ? ['checks', 'ตรวจเครื่องประจำวัน', 'Checklist ก่อนใช้งาน', isFD() ? ckNgToday() : 0, 'ck:today'] : null, D.hasMap ? ['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจวันนี้'] : null, D.hasOps ? ['booking', 'จองเครื่อง', 'คิวใช้เครื่อง'] : null]],
     ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], D.hasParts ? ['vendors', 'Vendor', 'ผู้ขาย · ผู้รับเหมา'] : null, D.hasOps ? ['vscore', 'ประเมินผู้ซ่อม', 'คะแนน · ตรงเวลา · เสียซ้ำ', toReview().filter(q => q.reporter === S.me.email).length] : null, D.hasOps ? ['contracts', 'ประกัน / สัญญา', 'วันหมดอายุ · ครอบคลุมอะไร', canPlan() ? contractSoon().length : 0] : null]],
-    ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, D.hasGuides ? ['guides', 'คู่มือแก้เอง', 'อาการ · วิธีแก้เบื้องต้น', canGuide() ? D.guides.filter(g => g.status === 'draft').length : 0] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
+    ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, D.hasCrew ? ['crew', 'ใครใช้เครื่องไหนได้', 'แยกตามกะ A B C D'] : null, D.hasGuides ? ['guides', 'คู่มือแก้เอง', 'อาการ · วิธีแก้เบื้องต้น', canGuide() ? D.guides.filter(g => g.status === 'draft').length : 0] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
     ['report', 'รายงาน', [['report', 'รายงานและสรุป', 'MTTR · Downtime · ค่าซ่อม · Export'], ['repeat', 'เครื่องเสียซ้ำ', 'เสียบ่อย · MTBF', repeatList().length], D.hasOps ? ['budget', 'งบประมาณ', 'PM · CAL · ซ่อม รายปี'] : null]]
   ].map(([k, l, it]) => [k, l, it.filter(Boolean)]);
 }
@@ -419,11 +420,11 @@ function curCat() {
 }
 const catBadge = c => c[2].reduce((a, it) => a + (it[3] || 0), 0);
 const navAttr = it => `data-nav="${it[0]}"${it[4] ? ` data-navtab="${it[4]}"` : ''}`;
-const CRUMBS = { booking: 'จองเครื่อง', shift: 'ส่งต่อกะ', vscore: 'ประเมินผู้ซ่อม', contracts: 'ประกัน / สัญญา', repeat: 'เครื่องเสียซ้ำ', budget: 'งบประมาณ', guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
+const CRUMBS = { crew: 'ใครใช้เครื่องไหนได้', booking: 'จองเครื่อง', shift: 'ส่งต่อกะ', vscore: 'ประเมินผู้ซ่อม', contracts: 'ประกัน / สัญญา', repeat: 'เครื่องเสียซ้ำ', budget: 'งบประมาณ', guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
 const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (['scan', 'vendors'].includes(S.view) && k === 'machine');
 function render() {
   if (!S.me) return renderLogin();
-  if (isOp() && !['home', 'scan', 'map', 'new', 'detail', 'booking', 'shift'].includes(S.view)) S.view = 'home';
+  if (isOp() && !['home', 'scan', 'map', 'new', 'detail', 'booking', 'shift', 'crew'].includes(S.view)) S.view = 'home';
   dirty = false; lastSync = Date.now();
   const cc = curCat(), cs = cats();
   const sub = S.view === 'detail' ? S.sel : S.view === 'scan' ? S.scanNo : esc(roleText(S.me));
@@ -830,6 +831,7 @@ const VIEWS = {
   map() { return mapPage(); },
   guides() { return guidePage(); },
   booking() { return bookingPage(); },
+  crew() { return crewPage(); },
   shift() { return shiftPage(); },
   vscore() { return vscorePage(); },
   contracts() { return contractPage(); },
@@ -1028,7 +1030,7 @@ const VIEWS = {
     ${mSummary(m, open, plan, docs)}
     <div class="mtop">${machineGallery(m)}${mInfo(m, plan)}</div>
     ${guideCard(m)}
-    ${contractBox(m)}${bookCard(m)}
+    ${contractBox(m)}${crewCard(m)}${bookCard(m)}
     ${calCard(m)}
     ${mDocs(m, docs)}
     ${ckCard(m)}
@@ -2409,7 +2411,7 @@ function opScan(m) {
     ${calBanBox(m)}
     ${stateCard(m)}
     ${wiBtns(m)}
-    ${guideCard(m)}${bookCard(m)}
+    ${guideCard(m)}${crewCard(m)}${bookCard(m)}
     ${ph ? `<div class="minfo-ph op-ph">${imgTag(ph.path, 'รูปเครื่อง ' + m.machine_no)}</div>` : ''}
     <div class="mcard">${[['Location', m.location], ['Type', m.machine_type], ['Model', m.model]].filter(x => x[1]).map(([k, v]) => `<div><span>${k}</span>${esc(v)}</div>`).join('')}</div>
     ${ckOf(m) && m.status !== 'Inactive' ? ckCard(m) + `<h3 class="sec">ผลตรวจย้อนหลัง</h3>${ckHistory(m.machine_no)}` : '<div class="empty">เครื่องนี้ไม่ต้องตรวจก่อนใช้งานประจำวัน</div>'}`;
@@ -2558,10 +2560,12 @@ const opsOff = '<div class="empty">ยังไม่ได้เปิดใช
 async function saveOps(btn, q, msg) { btn.disabled = true; const { error } = await q; if (error) { btn.disabled = false; fail(error); return false; } closeModal(); toast(msg); reload(); return true; }
 
 /* ---------- ส่งต่อกะ ---------- */
-const SHIFTS = ['กะเช้า', 'กะบ่าย', 'กะดึก', 'กะปกติ'];
+const SHIFTS = ['A', 'B', 'C', 'D'], SHIFT_KEY = 'capd-my-shift';
+const shiftName = s => SHIFTS.includes(s) ? 'กะ ' + s : s;
+const myShift = () => { try { return localStorage.getItem(SHIFT_KEY) || (D.crew || []).find(c => c.email === S.me.email)?.shift || ''; } catch (e) { return ''; } };
 const shiftSeen = n => n.created_by === S.me.email || (n.acks || []).some(a => a.e === S.me.email);
 const shiftNew = () => (D.shifts || []).filter(n => !shiftSeen(n) && !n.done_at && Date.now() - new Date(n.created_at) < 3 * 864e5);
-const shiftRow = n => `<div class="box gd-r"><div><b>${n.machine_no ? `<span class="mono">${esc(n.machine_no)}</span> · ` : ''}${esc(n.body)}</b> ${n.done_at ? '<span class="pill s-confirm">เสร็จแล้ว</span>' : n.follow ? '<span class="pill s-wait">ต้องทำต่อ</span>' : ''}<div class="sub">${esc(n.shift)} ${dmy(n.shift_date)} · ${esc(nm(n.created_by))} ${hhmm(n.created_at)} น.${(n.acks || []).length ? ` · รับทราบ: ${esc(n.acks.map(a => nm(a.e)).join(', '))}` : ''}${n.done_at ? ` · ปิดโดย ${esc(nm(n.done_by))}` : ''}</div></div>
+const shiftRow = n => `<div class="box gd-r"><div><b>${n.machine_no ? `<span class="mono">${esc(n.machine_no)}</span> · ` : ''}${esc(n.body)}</b> ${n.done_at ? '<span class="pill s-confirm">เสร็จแล้ว</span>' : n.follow ? '<span class="pill s-wait">ต้องทำต่อ</span>' : ''}<div class="sub">${esc(shiftName(n.shift))} ${dmy(n.shift_date)} · ${esc(nm(n.created_by))} ${hhmm(n.created_at)} น.${(n.acks || []).length ? ` · รับทราบ: ${esc(n.acks.map(a => nm(a.e)).join(', '))}` : ''}${n.done_at ? ` · ปิดโดย ${esc(nm(n.done_by))}` : ''}</div></div>
   <div class="btns">${!shiftSeen(n) ? `<button class="btn ghost sm" data-snack="${n.id}">รับทราบ</button>` : ''}${n.follow && !n.done_at ? `<button class="btn ghost sm" data-sndone="${n.id}">ทำเสร็จแล้ว</button>` : ''}${n.created_by === S.me.email && !(n.acks || []).length && !n.done_at ? `<button class="btn ghost sm" data-sndel="${n.id}">ลบ</button>` : ''}</div></div>`;
 function shiftPage() {
   if (!D.hasOps) return opsOff;
@@ -2573,15 +2577,69 @@ function shiftPage() {
     <h3 class="sec">บันทึก 7 วันล่าสุด</h3>${rest.length ? `<div class="gd-rows">${rest.map(shiftRow).join('')}</div>` : '<div class="empty">ยังไม่มีบันทึก</div>'}`;
 }
 function shiftForm() {
-  const h = new Date().getHours();
-  modal(`<h2>ฝากเรื่องให้กะถัดไป</h2><div class="form"><div class="field"><label for="snS">กะของฉัน</label><select id="snS" class="inp">${opts(SHIFTS, h >= 8 && h < 16 ? 'กะเช้า' : h >= 16 ? 'กะบ่าย' : 'กะดึก')}</select></div><div class="field"><label for="snM">เครื่อง (ถ้ามี)</label><select id="snM" class="inp">${mOpts('', 'ไม่ระบุ')}</select></div>
+  modal(`<h2>ฝากเรื่องให้กะถัดไป</h2><div class="form"><div class="field"><label for="snS">กะของฉัน *</label><select id="snS" class="inp"><option value="">เลือกกะ</option>${SHIFTS.map(s => `<option value="${s}" ${s === myShift() ? 'selected' : ''}>กะ ${s}</option>`).join('')}</select></div><div class="field"><label for="snM">เครื่อง (ถ้ามี)</label><select id="snM" class="inp">${mOpts('', 'ไม่ระบุ')}</select></div>
     <div class="field full"><label for="snB">เรื่องที่ฝาก *</label><textarea id="snB" class="inp" rows="3" maxlength="1000" placeholder="เช่น ชิ้นงาน A ทดสอบถึงชิ้นที่ 5 เหลืออีก 3 ชิ้น"></textarea></div><div class="field full"><label><input type="checkbox" id="snF"> กะถัดไปต้องทำต่อ</label></div></div>
     <div class="btns" style="margin-top:12px"><button class="btn" id="snGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button></div>`);
-  $('#snGo').onclick = e => { const b = $('#snB').value.trim(); if (!b) return toast('พิมพ์เรื่องที่ฝาก'); saveOps(e.currentTarget, sb.from('shift_notes').insert({ shift_date: todayIso(), shift: $('#snS').value, machine_no: $('#snM').value || null, body: b, follow: $('#snF').checked }), 'ฝากเรื่องแล้ว'); };
+  $('#snGo').onclick = e => { const b = $('#snB').value.trim(); if (!$('#snS').value) return toast('เลือกกะของคุณ'); if (!b) return toast('พิมพ์เรื่องที่ฝาก'); try { localStorage.setItem(SHIFT_KEY, $('#snS').value); } catch (x) {} saveOps(e.currentTarget, sb.from('shift_notes').insert({ shift_date: todayIso(), shift: $('#snS').value, machine_no: $('#snM').value || null, body: b, follow: $('#snF').checked }), 'ฝากเรื่องแล้ว'); };
 }
 function opsHome() {
   if (!D.hasOps) return ''; const n = shiftNew(), b = bookUp().filter(x => x.booked_by === S.me.email).slice(0, 3);
   return (n.length ? `<section class="box"><h3>กะก่อนฝากไว้ (${n.length})</h3><div class="gd-rows">${n.slice(0, 3).map(shiftRow).join('')}</div>${n.length > 3 ? '<button class="btn ghost sm" data-nav="shift" style="margin-top:8px">ดูทั้งหมด</button>' : ''}</section>` : '') + (b.length ? `<section class="box"><h3>เครื่องที่ฉันจองไว้</h3><div class="gd-rows">${b.map(x => bookRow(x, 1)).join('')}</div></section>` : '');
+}
+
+/* ---------- ใครใช้เครื่องไหนได้ ---------- */
+const canCrew = () => is('foreman_day', 'foreman_shift', 'admin');
+const crewOn = () => (D.crew || []).filter(c => c.active);
+const SK = { ok: 'ใช้ได้', train: 'กำลังฝึก' };
+const lvOf = (cid, no) => (D.skills || []).find(s => s.crew_id === cid && s.machine_no === no)?.level || '';
+const byShift = cs => [...SHIFTS, null].map(s => [s, cs.filter(c => (c.shift || null) === s).sort((a, b) => a.name.localeCompare(b.name, 'th'))]);
+const crewChip = (c, no) => `<span class="cw ${lvOf(c.id, no)}">${esc(c.name)}${lvOf(c.id, no) === 'train' ? ' <small>กำลังฝึก</small>' : ''}</span>`;
+// แถวของแต่ละกะ · เตือนกะที่มีคนในรายชื่อ แต่ไม่มีใครใช้เครื่องนี้ได้
+function crewLines(no, only) {
+  const all = crewOn(), can = all.filter(c => lvOf(c.id, no));
+  return byShift(can).filter(([s, l]) => (!only || s === only) && (l.length || (s && all.some(c => c.shift === s)))).map(([s, l]) => `<div class="cw-l"><b>${s ? 'กะ ' + s : 'ไม่ระบุกะ'}</b><div>${l.map(c => crewChip(c, no)).join('')}${s && !l.some(c => lvOf(c.id, no) === 'ok') ? '<span class="bad-t">ยังไม่มีคนใช้ได้</span>' : ''}</div></div>`).join('');
+}
+function crewCard(m) {
+  if (!D.hasCrew || m.status === 'Inactive') return '';
+  const any = crewOn().some(c => lvOf(c.id, m.machine_no)), me = crewOn().find(c => c.email === S.me.email), lv = me && lvOf(me.id, m.machine_no);
+  if (!any && !canCrew()) return '';
+  return `<section class="box" id="mCrew" style="margin-bottom:14px"><div class="h-row" style="margin:0 0 8px"><h3 style="margin:0">ผู้ที่ใช้เครื่องนี้ได้</h3><span class="sp"></span>${canCrew() && crewOn().length ? `<button class="btn ghost sm" data-cwm="${esc(m.machine_no)}">แก้ไข</button>` : ''}</div>
+    ${any && me && lv !== 'ok' ? `<div class="gd-warn">${lv ? 'คุณกำลังฝึกใช้เครื่องนี้ ต้องมีผู้ที่ใช้ได้อยู่ด้วย' : 'ยังไม่มีชื่อคุณในเครื่องนี้ ถามหัวหน้างานก่อนใช้'}</div>` : ''}${any ? crewLines(m.machine_no) : `<p class="sub">ยังไม่ได้กำหนด${crewOn().length ? '' : ' · เพิ่มรายชื่อที่เมนู "ใครใช้เครื่องไหนได้"'}</p>`}</section>`;
+}
+function crewPage() {
+  if (!D.hasCrew) return opsOff;
+  const k = (S.cwQ || '').trim().toLowerCase(), sh = S.cwS || '', man = S.cwT === 'man', hit = t => !k || t.toLowerCase().includes(k), cs = crewOn().filter(c => !sh || c.shift === sh);
+  const mOf = c => D.machines.filter(m => m.status !== 'Inactive' && lvOf(c.id, m.machine_no));
+  const ms = D.machines.filter(m => m.status !== 'Inactive' && !m.parent_machine && (hit(m.machine_no + ' ' + (m.machine_name || '')) || cs.some(c => lvOf(c.id, m.machine_no) && hit(c.name))));
+  const ps = cs.filter(c => hit(c.name) || mOf(c).some(m => hit(m.machine_no + ' ' + (m.machine_name || '')))).sort((a, b) => (a.shift || 'Z').localeCompare(b.shift || 'Z') || a.name.localeCompare(b.name, 'th')), off = (D.crew || []).filter(c => !c.active);
+  const edit = c => canCrew() ? `<button class="btn ghost sm" data-cwp="${c.id}">แก้ไข</button>` : '';
+  return `<div class="h-row"><h1>ใครใช้เครื่องไหนได้</h1><span class="sub">${crewOn().length} คน</span><span class="sp"></span>${canCrew() ? '<button class="btn" data-cwp="">+ เพิ่มรายชื่อ</button>' : ''}</div>
+    <div class="fbar"><button class="chip ${man ? '' : 'on'}" data-cwt="mach">ดูตามเครื่อง</button><button class="chip ${man ? 'on' : ''}" data-cwt="man">ดูตามคน</button><span class="sub">|</span><button class="chip ${sh ? '' : 'on'}" data-cws="">ทุกกะ</button>${SHIFTS.map(s => `<button class="chip ${sh === s ? 'on' : ''}" data-cws="${s}">กะ ${s}</button>`).join('')}<div class="sp"></div><input id="cwQ" class="search" type="search" placeholder="ค้นหาชื่อ / เครื่อง" aria-label="ค้นหาชื่อหรือเครื่อง" value="${esc(S.cwQ || '')}"></div>
+    ${!crewOn().length ? '<div class="empty">ยังไม่มีรายชื่อ เริ่มจากเพิ่มชื่อคนในแต่ละกะ ไม่ต้องมีบัญชีก็ได้</div>' : man
+      ? (ps.length ? `<div class="gd-rows">${ps.map(c => { const l = mOf(c); return `<div class="box gd-r"><div><b>${esc(c.name)}</b> <span class="pill s-queue">${c.shift ? 'กะ ' + c.shift : 'ไม่ระบุกะ'}</span><div class="cw-w">${l.length ? l.map(m => `<span class="cw ${lvOf(c.id, m.machine_no)}" title="${esc(m.machine_name || '')}">${esc(m.machine_no)}${lvOf(c.id, m.machine_no) === 'train' ? ' <small>กำลังฝึก</small>' : ''}</span>`).join('') : '<span class="sub">ยังไม่ได้กำหนดเครื่อง</span>'}</div></div>${edit(c)}</div>`; }).join('')}</div>` : '<div class="empty">ไม่พบรายชื่อ</div>')
+      : (ms.length ? `<div class="gd-rows">${ms.map(m => `<div class="box gd-r"><div><a href="?m=${encodeURIComponent(m.machine_no)}" class="folio" data-scan="${esc(m.machine_no)}">${esc(m.machine_no)}</a> ${esc(m.machine_name || '')}${crewLines(m.machine_no, sh) || '<div class="sub">ยังไม่ได้กำหนด</div>'}</div>${canCrew() ? `<button class="btn ghost sm" data-cwm="${esc(m.machine_no)}">แก้ไข</button>` : ''}</div>`).join('')}</div>` : '<div class="empty">ไม่พบเครื่อง</div>')}
+    ${canCrew() && off.length ? `<h3 class="sec">ไม่ได้อยู่ในแผนกแล้ว (${off.length})</h3><div class="gd-rows">${off.map(c => `<div class="box gd-r"><div>${esc(c.name)}</div>${edit(c)}</div>`).join('')}</div>` : ''}`;
+}
+const skRow = (id, label, lv) => `<div class="sk"><span>${label}</span><select class="inp" data-sk="${esc(id)}" aria-label="ระดับ">${[['', 'ยังไม่ได้'], ['train', 'กำลังฝึก'], ['ok', 'ใช้ได้']].map(([v, l]) => `<option value="${v}" ${v === lv ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+const skRead = key => [...$$('#modal [data-sk]')].filter(s => s.value).map(s => ({ [key]: key === 'c' ? +s.dataset.sk : s.dataset.sk, l: s.value }));
+const skFind = () => { $('#skQ').oninput = e => { const k = e.target.value.trim().toLowerCase(); $$('#modal .sk').forEach(r => { r.hidden = !!k && !r.querySelector('span').textContent.toLowerCase().includes(k); }); }; };
+function crewForm(id) {
+  const c = id ? D.crew.find(x => String(x.id) === String(id)) : { active: true, shift: S.cwS || '' }; if (!c) return;
+  const used = new Set(D.crew.filter(x => x.id !== c.id).map(x => x.email));
+  modal(`<h2>${id ? 'แก้ไข ' + esc(c.name) : 'เพิ่มรายชื่อ'}</h2><div class="form"><div class="field ${id ? '' : 'full'}"><label for="cwN">${id ? 'ชื่อ *' : 'ชื่อ * (หลายคนได้ บรรทัดละ 1 คน)'}</label>${id ? `<input id="cwN" class="inp" maxlength="80" value="${esc(c.name)}">` : '<textarea id="cwN" class="inp" rows="4"></textarea>'}</div>
+    <div class="field"><label for="cwSh">กะ</label><select id="cwSh" class="inp"><option value="">ไม่ระบุ</option>${SHIFTS.map(s => `<option value="${s}" ${s === c.shift ? 'selected' : ''}>กะ ${s}</option>`).join('')}</select></div>
+    ${id ? `<div class="field"><label for="cwE">บัญชีในระบบ (ถ้ามี)</label><select id="cwE" class="inp"><option value="">ไม่มีบัญชี</option>${D.profiles.filter(u => u.active !== false && !used.has(u.email) || u.email === c.email).map(u => `<option value="${esc(u.email)}" ${u.email === c.email ? 'selected' : ''}>${esc(u.full_name || u.email)}</option>`).join('')}</select></div><div class="field"><label><input type="checkbox" id="cwA" ${c.active ? 'checked' : ''}> ยังอยู่ในแผนก</label></div>` : ''}</div>
+    <p class="cr-h">เครื่องที่ใช้ได้${id ? '' : ' (ใช้กับทุกชื่อด้านบน แก้ทีละคนภายหลังได้)'}</p><input id="skQ" class="inp" type="search" placeholder="ค้นหาเครื่อง" aria-label="ค้นหาเครื่อง"><div class="gd-ms">${D.machines.filter(m => m.status !== 'Inactive' && !m.parent_machine || id && lvOf(c.id, m.machine_no)).map(m => skRow(m.machine_no, `<b>${esc(m.machine_no)}</b> ${esc(m.machine_name || '')}`, id ? lvOf(c.id, m.machine_no) : '')).join('')}</div>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="cwGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button>${id ? '<button class="btn ghost bad-t" id="cwDel">ลบ</button>' : ''}</div>`, 'wide');
+  skFind();
+  $('#cwGo').onclick = e => { const n = $('#cwN').value.split('\n').map(x => x.trim()).filter(Boolean); if (!n.length) return toast('ใส่ชื่อ'); if (new Set(n.map(x => x.toLowerCase())).size < n.length) return toast('มีชื่อซ้ำกันในรายการ');
+    saveOps(e.currentTarget, sb.rpc('crew_save', { p: { ...(id ? { id: c.id, name: n[0], email: $('#cwE').value, active: $('#cwA').checked } : { names: n }), shift: $('#cwSh').value, skills: skRead('m') } }), 'บันทึกแล้ว'); };
+  $('#cwDel') && ($('#cwDel').onclick = e => { const b = e.currentTarget; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'ยืนยันลบ?'; return; } saveOps(b, sb.rpc('crew_delete', { p_id: c.id }), 'ลบแล้ว'); });
+}
+function crewMachineForm(no) {
+  modal(`<h2>ใครใช้ ${esc(no)} ได้</h2><p class="sub">${esc(M(no).machine_name || '')}</p><input id="skQ" class="inp" type="search" placeholder="ค้นหาชื่อ หรือ กะ A" aria-label="ค้นหาชื่อ"><div class="gd-ms" style="max-height:50vh">${byShift(crewOn()).flatMap(([s, l]) => l.map(c => skRow(c.id, `<b>${esc(c.name)}</b> ${s ? 'กะ ' + s : ''}`, lvOf(c.id, no)))).join('')}</div>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="cwGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button></div>`, 'wide');
+  skFind(); $('#cwGo').onclick = e => saveOps(e.currentTarget, sb.rpc('crew_machine_save', { p_machine: no, p_skills: skRead('c') }), 'บันทึกแล้ว');
 }
 
 /* ---------- ประเมินผู้ซ่อม (Vendor / RMT / FM) ---------- */
@@ -2683,6 +2741,9 @@ function budgetForm(y) {
   $('#bgGo').onclick = e => { const rows = Object.keys(BKIND).filter(k => $('#bg-' + k).value !== '').map(k => ({ id: y + '-' + k, year: y, kind: k, amount: Number($('#bg-' + k).value) })); if (!rows.length) return toast('ใส่งบอย่างน้อย 1 ช่อง'); if (rows.some(r => !(r.amount >= 0))) return toast('งบต้องไม่ติดลบ'); saveOps(e.currentTarget, sb.from('budgets').upsert(rows), 'บันทึกงบแล้ว'); };
 }
 function bindOps() {
+  $$('[data-cwt]').forEach(b => b.onclick = () => { S.cwT = b.dataset.cwt; render(); }); $$('[data-cws]').forEach(b => b.onclick = () => { S.cwS = b.dataset.cws; render(); });
+  $$('[data-cwp]').forEach(b => b.onclick = () => crewForm(b.dataset.cwp)); $$('[data-cwm]').forEach(b => b.onclick = () => crewMachineForm(b.dataset.cwm));
+  $('#cwQ') && ($('#cwQ').oninput = e => { S.cwQ = e.target.value; clearTimeout(S.cwX); S.cwX = setTimeout(() => { render(); const i = $('#cwQ'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); });
   const on = (sel, fn) => $$(sel).forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); fn(b); });
   on('[data-bknew]', b => bookForm(b.dataset.bknew)); on('[data-bkday]', b => { S.bkDay = b.dataset.bkday; render(); });
   $('#bkDay') && ($('#bkDay').onchange = e => { if (e.target.value) { S.bkDay = e.target.value; render(); } });
@@ -3721,7 +3782,7 @@ async function backupAll() {
     const flat = rows => rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v != null && typeof v === 'object' ? JSON.stringify(v) : v])));
     const wb = XLSX.utils.book_new();
     const tx = D.hasParts ? ((await sb.from('part_tx').select('*').order('at')).data || []) : [];
-    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []], ['fix_guides', D.guides || []], ['contracts', D.contracts], ['budgets', D.budgets], ['vendor_reviews', D.reviews], ['bookings', D.bookings], ['shift_notes', D.shifts]]
+    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []], ['fix_guides', D.guides || []], ['contracts', D.contracts], ['budgets', D.budgets], ['vendor_reviews', D.reviews], ['bookings', D.bookings], ['shift_notes', D.shifts], ['crew', D.crew], ['crew_skills', D.skills]]
       .forEach(([n, rows]) => XLSX.utils.book_append_sheet(wb, rows.length ? XLSX.utils.json_to_sheet(flat(rows)) : XLSX.utils.aoa_to_sheet([['(ไม่มีข้อมูล)']]), n));
     XLSX.writeFile(wb, 'CAPD-Backup-' + todayStr() + '.xlsx');
     toast(`สำรองแล้ว: ใบงาน ${D.requests.length} · ประวัติ ${(logs || []).length} · เครื่อง ${D.machines.length} · ผู้ใช้ ${D.profiles.length}`);

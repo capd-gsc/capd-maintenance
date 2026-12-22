@@ -149,6 +149,9 @@ create table if not exists public.shift_notes (
   created_by text not null default public.my_email(),
   created_at timestamptz not null default now()
 );
+-- กะของแผนก: A B C D (ชื่อกะแบบเดิมเก็บไว้ให้บันทึกเก่า)
+alter table public.shift_notes drop constraint if exists shift_notes_shift_check;
+alter table public.shift_notes add constraint shift_notes_shift_check check (shift in ('A','B','C','D','กะเช้า','กะบ่าย','กะดึก','กะปกติ'));
 create or replace function public.shift_note_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
