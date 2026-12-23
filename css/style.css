@@ -1012,7 +1012,6 @@ details.more .mi.bad-t{color:var(--bad)}
 .qc-warn{background:var(--bad-bg);color:var(--bad);padding:10px 12px;border-radius:var(--rs);margin:0;font-weight:600}
 .qc-go{position:sticky;bottom:0;background:var(--bg);padding:10px 0;display:flex;align-items:center;gap:12px}
 .qc-go .btn{flex:1;min-height:48px;font-size:16px}
-.qc-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
 
 /* ===== หน้าเครื่อง: สรุป · ข้อมูลเครื่อง · เอกสาร ===== */
 .msum{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:4px 0 14px}
@@ -1171,3 +1170,12 @@ details.more .mi.bad-t{color:var(--bad)}
 .cw-l{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;align-items:baseline;padding:4px 0}.cw-l>b{font-size:14px}
 .sk{display:flex;align-items:center;gap:10px;padding:5px 0}.sk[hidden]{display:none}.sk span{flex:1;min-width:0;overflow-wrap:anywhere}.sk .inp{width:auto;flex:none}
 .cw-l .bad-t{color:var(--bad);font-size:14px}
+
+/* แจ้งซ่อมจาก QR */
+.qc-top .btn{margin-left:auto}
+#qcRep{min-height:52px;font-size:17px;justify-content:center;margin-top:10px}
+#qcReps{display:grid;gap:8px}#qcReps:empty{display:none}
+.qc-rep{display:grid;gap:2px;padding:10px 12px;border-radius:10px;background:var(--warn-bg);overflow-wrap:anywhere}
+.qc-rep.opened{background:var(--ok-bg)}.qc-rep.dismissed{background:var(--bg)}
+.qr-down{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}.qr-down input{width:22px;height:22px;flex:none}
+.rep-box{margin-bottom:14px;border-color:var(--warn)}

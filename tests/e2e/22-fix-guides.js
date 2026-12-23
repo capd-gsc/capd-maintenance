@@ -49,7 +49,7 @@ ok(await seen(kt)==='guides/a/s1.jpg','QR opens only the photos in this machine�
 await db.query("update machines set checklist_template='general' where machine_no='T-01'");
 const pq=await page({width:390,height:844});await pq.goto(env.url+'?m=T-01&c='+kt);await pq.waitForTimeout(1000);
 ok(await pq.locator('.gd-b').count()===2,'QR page lists symptoms');await pq.locator('.gd-b',{hasText:'เปิดไม่ติด'}).click();await pq.waitForTimeout(300);await pq.screenshot({path:'guide-qr.png'});
-await pq.click('[data-gr=no]');await pq.waitForTimeout(500);ok((await pq.textContent('#gdMsg')).includes('แจ้งหัวหน้างาน')&&(await by('เปิดไม่ติด')).no_count===1,'QR: not solved is counted and tells the user what to do');
+await pq.click('[data-gr=no]');await pq.waitForTimeout(500);ok(/ไม่หาย/.test(await pq.inputValue('#qrSym'))&&(await by('เปิดไม่ติด')).no_count===1,'QR: not solved is counted and opens the repair report');
 
 // --- หน้าเว็บ ---
 const po=await page({width:390,height:844});await login(po,OP);await po.goto(env.url+'?m=T-01');await po.waitForTimeout(1200);

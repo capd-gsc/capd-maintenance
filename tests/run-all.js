@@ -33,6 +33,7 @@ const SUITES = [
   { name: '23-ops', mode: 'trial' },
   { name: '24-documents', mode: 'trial' },
   { name: '25-crew', mode: 'trial' },
+  { name: '26-qr-report', mode: 'trial' },
   { name: '13-upgrade-legacy-db', mode: 'upgrade' },
   { name: '12-parts-purchase', mode: 'upgrade', label: '12-parts (after upgrade)' }
 ];

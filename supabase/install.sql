@@ -1061,7 +1061,7 @@ begin
   select c.created_at, c.ng_count, coalesce(c.checker_name, u.full_name, 'ผู้ใช้ในระบบ') as who into r
     from public.checklist_runs c left join public.app_users u on u.email = c.actor
    where c.machine_no = m.machine_no and c.run_date = (now() at time zone 'Asia/Bangkok')::date;
-  return jsonb_build_object('machine_no', m.machine_no, 'machine_name', m.machine_name, 'location', m.location, 'cal_ban', public.cal_banned(m.machine_no), 'guides', public.guides_for(m.machine_no), 'state', public.machine_state(m.machine_no), 'docs', public.docs_names(m.machine_no), 'bookings', public.bookings_today(m.machine_no),
+  return jsonb_build_object('machine_no', m.machine_no, 'machine_name', m.machine_name, 'location', m.location, 'cal_ban', public.cal_banned(m.machine_no), 'guides', public.guides_for(m.machine_no), 'state', public.machine_state(m.machine_no), 'docs', public.docs_names(m.machine_no), 'bookings', public.bookings_today(m.machine_no), 'reports', public.qr_reports_for(m.machine_no),
     'template', case when t.id is null then null else jsonb_build_object('name', t.name, 'items',
       (select coalesce(jsonb_agg(e || jsonb_build_object('due', public.ck_due(m.machine_no, e)) order by o), '[]'::jsonb) from jsonb_array_elements(t.items) with ordinality x(e, o))) end,
     'done', case when r.created_at is null then null else jsonb_build_object('by', r.who, 'at', r.created_at, 'ng', r.ng_count) end);
@@ -1502,6 +1502,97 @@ create policy crew_skills_read on public.crew_skills for select to authenticated
 revoke all on public.crew, public.crew_skills from anon, authenticated;
 grant select on public.crew, public.crew_skills to authenticated;
 
+-- ===== 0896 qr reports: แจ้งซ่อมจาก QR โดยไม่ต้อง Login =====
+-- คนที่ไม่มีบัญชีสแกน QR แล้วแจ้งอาการได้ · ยังไม่เป็นใบงาน จนกว่า Foreman จะตรวจแล้วเปิดใบแจ้งซ่อม
+create table if not exists public.qr_reports (
+  id            bigint generated always as identity primary key,
+  machine_no    text not null references public.machines(machine_no) on delete cascade on update cascade,
+  reporter_name text not null check (length(reporter_name) between 2 and 60),
+  symptom       text not null check (length(symptom) between 3 and 500),
+  machine_down  boolean not null default false,
+  photos        jsonb not null default '[]',              -- path ใน request-photos (qr-reports/…)
+  status        text not null default 'new' check (status in ('new','opened','dismissed')),
+  request_id    text references public.requests(id) on delete set null,
+  handle_note   text,
+  handled_by    text,
+  handled_at    timestamptz,
+  created_at    timestamptz not null default now()
+);
+create index if not exists qr_reports_machine on public.qr_reports(machine_no, created_at desc);
+alter table public.qr_reports enable row level security;
+drop policy if exists qr_reports_read on public.qr_reports;
+create policy qr_reports_read on public.qr_reports for select to authenticated using (public.cur_member());
+-- เขียนได้ผ่านฟังก์ชันด้านล่างเท่านั้น
+revoke all on public.qr_reports from anon, authenticated;
+grant select on public.qr_reports to authenticated;
+
+-- เรื่องที่แจ้งไว้ของเครื่อง: ที่รอตรวจทั้งหมด + ที่ Foreman ตอบแล้วใน 3 วัน (ไม่เปิดเผยชื่อหรืออีเมล)
+create or replace function public.qr_reports_for(p_machine text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('at', r.created_at, 'symptom', r.symptom, 'down', r.machine_down, 'status', r.status, 'request', r.request_id, 'note', r.handle_note) order by r.created_at desc), '[]'::jsonb)
+  from (select * from public.qr_reports where machine_no = p_machine and (status = 'new' or handled_at > now() - interval '3 days') order by created_at desc limit 8) r
+$$;
+revoke execute on function public.qr_reports_for(text) from public, anon, authenticated;
+
+create or replace function public.qr_report_submit(p_key text, p_name text, p_symptom text, p_down boolean default false, p_photos jsonb default '[]') returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare m record; nm text := btrim(coalesce(p_name, '')); sy text := btrim(coalesce(p_symptom, '')); ph jsonb := coalesce(p_photos, '[]');
+begin
+  select x.* into m from public.machine_check_keys k join public.machines x on x.machine_no = k.machine_no where k.key = p_key and length(p_key) >= 20;
+  if not found then raise exception 'QR นี้ใช้ไม่ได้แล้ว ขอ QR ใหม่จากผู้ดูแลระบบ'; end if;
+  if m.status = 'Inactive' then raise exception 'เครื่อง % ยกเลิกใช้งานแล้ว', m.machine_no; end if;
+  if length(nm) < 2 or length(nm) > 60 then raise exception 'กรอกชื่อผู้แจ้ง (2–60 ตัวอักษร)'; end if;
+  if length(sy) < 3 or length(sy) > 500 then raise exception 'กรอกอาการที่พบ (3–500 ตัวอักษร)'; end if;
+  if jsonb_typeof(ph) <> 'array' or jsonb_array_length(ph) > 3
+     or exists (select 1 from jsonb_array_elements(ph) e where jsonb_typeof(e) <> 'string' or e #>> '{}' !~ '^qr-reports/[0-9a-f-]{36}/[A-Za-z0-9_.-]{1,120}$') then
+    raise exception 'รูปที่แนบไม่ถูกต้อง (ไม่เกิน 3 รูป)';
+  end if;
+  perform pg_advisory_xact_lock(hashtext('qr_report:' || m.machine_no));
+  -- กดส่งซ้ำ: ไม่สร้างเรื่องใหม่
+  if exists (select 1 from public.qr_reports where machine_no = m.machine_no and status = 'new' and reporter_name = nm and symptom = sy) then
+    return public.qr_reports_for(m.machine_no);
+  end if;
+  if (select count(*) from public.qr_reports where machine_no = m.machine_no and status = 'new') >= 5 then
+    raise exception 'เครื่องนี้มีเรื่องแจ้งรอ Foreman ตรวจอยู่ 5 เรื่องแล้ว แจ้งหัวหน้างานโดยตรง';
+  end if;
+  insert into public.qr_reports(machine_no, reporter_name, symptom, machine_down, photos) values (m.machine_no, nm, sy, coalesce(p_down, false), ph);
+  return public.qr_reports_for(m.machine_no);
+end $$;
+revoke execute on function public.qr_report_submit(text, text, text, boolean, jsonb) from public;
+grant execute on function public.qr_report_submit(text, text, text, boolean, jsonb) to anon, authenticated;
+
+-- Foreman ตอบเรื่องที่แจ้ง: ผูกกับใบงานที่เปิดแล้ว หรือไม่เปิดใบงานพร้อมเหตุผล
+create or replace function public.qr_report_handle(p_id bigint, p_request text default null, p_note text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare r public.qr_reports; nt text := nullif(left(btrim(coalesce(p_note, '')), 300), '');
+begin
+  if not public.can_crew() then raise exception 'เฉพาะ Foreman และผู้ดูแลระบบ'; end if;
+  select * into r from public.qr_reports where id = p_id for update;
+  if not found then raise exception 'ไม่พบเรื่องที่แจ้ง'; end if;
+  if r.status <> 'new' then raise exception 'มีคนจัดการเรื่องนี้แล้ว'; end if;
+  if p_request is not null then
+    if not exists (select 1 from public.requests where id = p_request and machine_no = r.machine_no) then raise exception 'ใบงานไม่ตรงกับเครื่องที่แจ้ง'; end if;
+  elsif nt is null then raise exception 'ใส่เหตุผลที่ไม่เปิดใบงาน'; end if;
+  update public.qr_reports set status = case when p_request is null then 'dismissed' else 'opened' end, request_id = p_request, handle_note = nt, handled_by = public.my_email(), handled_at = now() where id = p_id;
+end $$;
+revoke execute on function public.qr_report_handle(bigint, text, text) from public;
+grant execute on function public.qr_report_handle(bigint, text, text) to anon, authenticated;   -- ตรวจสิทธิ์ในฟังก์ชัน
+
+-- รูปที่แนบตอนแจ้งจาก QR: อัปโหลดได้เมื่อเปิดจาก QR ที่ใช้ได้ (รหัสอยู่ใน header) และไม่เกิน 60 รูปต่อชั่วโมงทั้งระบบ
+create or replace function public.qr_report_photo_ok(p_name text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare k text;
+begin
+  begin k := current_setting('request.headers', true)::json->>'x-capd-qr'; exception when others then return false; end;
+  if k is null or length(k) < 20 or p_name !~ '^qr-reports/[0-9a-f-]{36}/[A-Za-z0-9_.-]{1,120}$' then return false; end if;
+  if not exists (select 1 from public.machine_check_keys where key = k) then return false; end if;
+  return (select count(*) from storage.objects where bucket_id = 'request-photos' and name like 'qr-reports/%' and created_at > now() - interval '1 hour') < 60;
+end $$;
+revoke execute on function public.qr_report_photo_ok(text) from public;
+grant execute on function public.qr_report_photo_ok(text) to anon, authenticated;
+drop policy if exists "qr report photos upload" on storage.objects;
+create policy "qr report photos upload" on storage.objects for insert to anon with check (bucket_id = 'request-photos' and name like 'qr-reports/%' and public.qr_report_photo_ok(name));
+
 -- ===== 089 สถานะเครื่อง · ประเมินผู้ซ่อม · ประกัน/สัญญา · งบประมาณ · จองเครื่อง · ส่งต่อกะ =====
 
 -- ---------- สถานะเครื่อง (คำตอบเดียวกันทั้งหน้าเว็บและ QR) ----------
@@ -1762,7 +1853,7 @@ create or replace function public.capd_apply_trial(p_on boolean) returns text
 language plpgsql security definer set search_path = public as $$
 declare
   p record;
-  tabs text[] := array['app_users','machines','requests','request_logs','documents','spare_parts','part_tx','vendors','machine_photos','checklist_templates','checklist_runs','floor_plans','machine_check_keys','cal_results','fix_guides','vendor_reviews','contracts','budgets','bookings','shift_notes','crew','crew_skills'];
+  tabs text[] := array['app_users','machines','requests','request_logs','documents','spare_parts','part_tx','vendors','machine_photos','checklist_templates','checklist_runs','floor_plans','machine_check_keys','cal_results','fix_guides','vendor_reviews','contracts','budgets','bookings','shift_notes','crew','crew_skills','qr_reports'];
 begin
   for p in select schemaname, tablename, policyname from pg_policies
            where (schemaname = 'public' and tablename = any(tabs))
@@ -1780,7 +1871,7 @@ begin
     grant select, insert, update, delete on public.fix_guides, public.contracts, public.budgets to anon;
     grant select, insert, update on public.vendor_reviews to anon;
     grant select, insert, delete on public.bookings, public.shift_notes to anon;
-    grant select on public.crew, public.crew_skills to anon;
+    grant select on public.crew, public.crew_skills, public.qr_reports to anon;
     grant usage, select on all sequences in schema public to anon;
     grant execute on function public.ensure_pmcal_jobs() to anon;
     grant execute on function public.pmcal_auto_on(), public.set_pmcal_auto(boolean), public.open_pmcal_job(text, text) to anon;
@@ -1788,7 +1879,7 @@ begin
     grant execute on function public.rename_machine(text, text) to anon;
   else
     revoke all on public.app_users, public.machines, public.requests, public.request_logs, public.documents, public.spare_parts, public.vendors, public.part_tx, public.machine_photos, public.checklist_templates, public.checklist_runs, public.floor_plans, public.machine_check_keys from anon;
-    revoke all on public.cal_results, public.fix_guides, public.vendor_reviews, public.contracts, public.budgets, public.bookings, public.shift_notes, public.crew, public.crew_skills from anon;
+    revoke all on public.cal_results, public.fix_guides, public.vendor_reviews, public.contracts, public.budgets, public.bookings, public.shift_notes, public.crew, public.crew_skills, public.qr_reports from anon;
     revoke usage, select on all sequences in schema public from anon;
     revoke execute on function public.ensure_pmcal_jobs() from anon;
     revoke execute on function public.pmcal_auto_on(), public.set_pmcal_auto(boolean), public.open_pmcal_job(text, text) from anon;

@@ -232,6 +232,7 @@ async function loadAll() {
     op ? none : sb.from('contracts').select('*').order('end_date'), op ? none : sb.from('budgets').select('*'), op ? none : sb.from('vendor_reviews').select('*')]);
   const [cw, ck2] = await Promise.all([sb.from('crew').select('*').order('name'), sb.from('crew_skills').select('*')]); D.hasCrew = !cw.error && !ck2.error; D.crew = cw.data || []; D.skills = ck2.data || [];
   D.hasOps = !ms.error && !bk.error; D.states = ms.error ? {} : ms.data || {}; D.bookings = bk.data || []; D.shifts = sn.data || []; D.contracts = ct2.data || []; D.budgets = bg.data || []; D.reviews = vr.data || [];
+  const qr = await sb.from('qr_reports').select('*').order('created_at', { ascending: false }); D.hasQrRep = !qr.error; D.qrReps = qr.data || [];
   const fp = await sb.from('floor_plans').select('*').order('sort'); D.hasMap = !fp.error; D.plans = fp.error ? [] : fp.data;
   if (D.hasChecklist) { const d0 = new Date(); d0.setDate(d0.getDate() - 60); const cr = await sb.from('checklist_runs').select('*').gte('run_date', d0.toISOString().slice(0, 10)).order('created_at', { ascending: false }); D.ckRuns = cr.error ? [] : cr.data; } else D.ckRuns = [];
   // ประวัติทุกใบงาน (หน้า Flow / รายงาน) โหลดเมื่อเปิดหน้านั้นครั้งแรก แล้วรีเฟรชพร้อมข้อมูลอื่น
@@ -473,7 +474,7 @@ function moreSheet() {
 // ไปหน้าตามปุ่มเมนู (รองรับปุ่มที่เปิดแท็บย่อย เช่น แบบฟอร์ม Checklist)
 function goNav(b) {
   if (b.dataset.navtab) { const [g, k] = b.dataset.navtab.split(':'); S.tab[g] = k; }
-  S.view = b.dataset.nav; S.photos = []; render(); window.scrollTo(0, 0);
+  if (S.rep) { S.rep = null; S.prefillSym = null; } S.view = b.dataset.nav; S.photos = []; render(); window.scrollTo(0, 0);
 }
 
 /* ---------- สแกน QR ในเว็บ (กล้องมือถือ) ---------- */
@@ -651,6 +652,7 @@ const VIEWS = {
     ].filter(Boolean).join('');
     return `<div class="hello"><h1>สวัสดี, ${esc(String(S.me.full_name || S.me.email).split(' ')[0])}</h1><span class="sub">${esc(roleText(S.me))}${t.length ? ` · มี ${t.length} งานรอคุณ` : ' · ไม่มีงานค้าง'}</span></div>
     <div class="shortcuts">${shortcuts}</div>
+    ${canCrew() ? repBox() : ''}
     ${rem.length ? `<div class="remind"><b>${IC.cal} PM / CAL ที่ต้องเริ่มดำเนินการ</b>${rem.map(q => { const d = daysLeft(q.due_date); return `<div class="rrow" data-open="${esc(q.id)}"><span class="tier t${tierOf(d)}">ขั้น ${tierOf(d)}</span><span><b>${esc(q.machine_no)}</b> ${esc(q.pmcal_kind)} ครบกำหนด ${fd(q.due_date)} · ${d < 0 ? 'เกิน ' + (-d) : 'อีก ' + d} วัน</span><span class="sub">${esc(nm(q.assignee))}</span></div>`; }).join('')}</div>` : ''}
     <div class="home-grid">
       <section class="stack" id="homeTasks">
@@ -694,6 +696,7 @@ const VIEWS = {
     const ms = D.machines.filter(m => m.status !== 'Inactive');
     if (!ms.length) return `<div class="h-row"><h1>แจ้งซ่อม</h1></div><div class="empty">ยังไม่มีเครื่องจักรในระบบ</div>`;
     return `<div class="h-row"><h1>แจ้งซ่อม / เปิดใบงาน</h1><span class="sub">ผู้เปิด: ${esc(S.me.email)}</span></div>
+    ${S.rep ? `<div class="gd-warn">แจ้งจาก QR โดย ${esc(S.rep.reporter_name)} ${fd(S.rep.created_at)}${S.rep.photos.length ? ` · รูป ${S.rep.photos.length} รูปจะแนบกับใบงานให้` : ''}</div>` : ''}
     <form id="fNew" class="form">
       <div class="field full"><label for="nMachine">เครื่องจักร *</label>
         <input id="nMachineQ" class="inp" type="search" placeholder="พิมพ์ค้นหา รหัส / ชื่อเครื่อง / Location" autocomplete="off" aria-label="ค้นหาเครื่องจักร" style="margin-bottom:6px">
@@ -1025,7 +1028,7 @@ const VIEWS = {
         D.hasParts ? `<button class="mi" data-vlink="${esc(m.machine_no)}">+ Vendor</button>` : '',
         D.hasParts && canCreate() ? `<button class="mi" data-missue="${esc(m.machine_no)}">เบิกอะไหล่ใช้กับเครื่องนี้</button>` : ''])}</div>
     ${calBanBox(m, true)}
-    ${stateCard(m)}${repeatBox(m)}
+    ${stateCard(m)}${repBox(m.machine_no)}${repeatBox(m)}
     ${wiBtns(m)}
     ${mSummary(m, open, plan, docs)}
     <div class="mtop">${machineGallery(m)}${mInfo(m, plan)}</div>
@@ -2213,10 +2216,72 @@ function ckWire(items, extraOk = () => true) {
 }
 /* ---------- ตรวจก่อนใช้งานผ่าน QR โดยไม่ต้อง Login (ผู้ช่วยที่ไม่มีบัญชี) ---------- */
 const QC_NAME = 'capd-qc-name';
+let QC_F = null;   // เครื่องที่เปิดจาก QR (มีเมื่อฐานข้อมูลรับแจ้งซ่อมจาก QR ได้)
+const qcReps = rs => rs.map(r => `<div class="qc-rep ${r.status}"><b>${r.status === 'new' ? 'แจ้งแล้ว รอ Foreman ตรวจ' : r.status === 'opened' ? 'เปิดใบแจ้งซ่อมแล้ว' + (r.request ? ' ' + esc(r.request) : '') : 'Foreman ตรวจแล้ว ไม่เปิดใบงาน'}</b><span>${esc(r.symptom)}${r.down ? ' · เครื่องหยุด' : ''}</span>${r.note ? `<span>เหตุผล: ${esc(r.note)}</span>` : ''}<small class="sub">${fd(r.at)}</small></div>`).join('');
+// แจ้งซ่อมจาก QR โดยไม่ต้อง Login: ส่งให้ Foreman ตรวจก่อนเปิดใบงาน
+function qcReport(f, sym) {
+  let nm0 = $('#qcName')?.value.trim() || ''; try { nm0 = nm0 || localStorage.getItem(QC_NAME) || ''; } catch (e) {}
+  modal(`<div class="h-row" style="margin:0 0 4px"><h2 style="margin:0;flex:1">แจ้งซ่อม ${esc(f.machine_no)}</h2><button class="btn ghost" data-close>ปิด</button></div>
+    <p class="sub" style="margin-top:0">${esc(f.machine_name || '')} · Foreman จะตรวจแล้วเปิดใบแจ้งซ่อมให้</p>
+    ${f.reports.some(r => r.status === 'new') ? '<div class="gd-warn">มีคนแจ้งเครื่องนี้ไว้แล้ว ถ้าเป็นอาการเดียวกันไม่ต้องแจ้งซ้ำ</div>' : ''}
+    <div class="field"><label for="qrSym">อาการที่พบ *</label><textarea id="qrSym" class="inp" rows="3" maxlength="500" placeholder="เช่น เปิดไม่ติด มีเสียงดัง">${esc(sym || '')}</textarea></div>
+    <div class="field"><label for="qrName">ชื่อผู้แจ้ง *</label><input id="qrName" class="inp" maxlength="60" autocomplete="name" value="${esc(nm0)}"></div>
+    <div class="field"><label class="qr-down"><input type="checkbox" id="qrDown"> เครื่องใช้งานไม่ได้ / หยุดเครื่องแล้ว</label></div>
+    <div class="field"><label for="qrPh">แนบรูป (ถ้ามี · ไม่เกิน 3 รูป)</label><input id="qrPh" class="inp" type="file" accept="image/*" multiple></div>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="qrGo">ส่งแจ้งซ่อม</button></div><p class="sub">ถ้าอันตรายหรือเร่งด่วน ให้หยุดเครื่องแล้วบอกหัวหน้างานทันที</p>`);
+  $('#qrGo').onclick = async () => {
+    const go = $('#qrGo'), sy = $('#qrSym').value.trim(), name = $('#qrName').value.trim(), files = [...$('#qrPh').files];
+    if (sy.length < 3) return toast('กรอกอาการที่พบ'); if (name.length < 2) return toast('กรอกชื่อผู้แจ้ง');
+    if (files.length > 3) return toast('แนบได้ไม่เกิน 3 รูป'); if (files.some(x => !/^image\//.test(x.type))) return toast('แนบได้เฉพาะรูปภาพ');
+    go.disabled = true; go.textContent = 'กำลังส่ง…';
+    try {
+      const dir = 'qr-reports/' + crypto.randomUUID(), photos = []; let lost = 0;
+      for (const [i, x] of files.entries()) {   // รูปส่งไม่ได้ ก็ยังแจ้งซ่อมได้
+        const path = `${dir}/${i + 1}.jpg`, body = await shrink(x);
+        const { error } = body ? await sb.storage.from('request-photos').upload(path, body, { contentType: 'image/jpeg' }) : { error: true };
+        error ? lost++ : photos.push(path);
+      }
+      const { data, error } = await sb.rpc('qr_report_submit', { p_key: QC_KEY, p_name: name, p_symptom: sy, p_down: $('#qrDown').checked, p_photos: photos });
+      if (error) throw error;
+      try { localStorage.setItem(QC_NAME, name); } catch (e) {}
+      f.reports = data || []; const el = $('#qcReps'); if (el) el.innerHTML = qcReps(f.reports);
+      closeModal(); toast('ส่งแล้ว รอ Foreman ตรวจ' + (lost ? ` · ส่งรูปไม่ได้ ${lost} รูป` : '')); $('#qcReps')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch (e) { go.disabled = false; go.textContent = 'ส่งแจ้งซ่อม'; fail(e); }
+  };
+}
+/* ---------- เรื่องที่แจ้งจาก QR (Foreman ตรวจ) ---------- */
+const repNew = no => (D.qrReps || []).filter(r => r.status === 'new' && (!no || r.machine_no === no));
+const repRow = r => `<div class="box gd-r"><div><b><span class="mono">${esc(r.machine_no)}</span> · ${esc(r.symptom)}</b>${r.machine_down ? ' <span class="pill s-rej">เครื่องหยุด</span>' : ''}<div class="sub">แจ้งโดย ${esc(r.reporter_name)} · ${fd(r.created_at)}</div>${(r.photos || []).length ? `<div class="ck-phs">${r.photos.map(p => imgTag(p, 'รูปที่แนบมา')).join('')}</div>` : ''}</div>
+  ${canCrew() ? `<div class="btns"><button class="btn sm" data-repopen="${r.id}">เปิดใบแจ้งซ่อม</button><button class="btn ghost sm" data-repno="${r.id}">ไม่เปิดใบงาน</button></div>` : ''}</div>`;
+const repBox = no => { const rs = repNew(no); return rs.length ? `<section class="box rep-box"><h3>แจ้งจาก QR รอ Foreman ตรวจ (${rs.length})</h3><div class="gd-rows">${rs.map(repRow).join('')}</div></section>` : ''; };
+const repOf = id => (D.qrReps || []).find(r => String(r.id) === String(id));
+function repOpen(id) {
+  const r = repOf(id); if (!r) return;
+  S.rep = r; S.prefill = r.machine_no; S.prefillSym = `${r.symptom} (แจ้งโดย ${r.reporter_name} ผ่าน QR)`;
+  S.view = 'new'; render(); window.scrollTo(0, 0);
+}
+function repDismiss(id) {
+  const r = repOf(id); if (!r) return;
+  modal(`<h2 style="margin-top:0">ไม่เปิดใบงาน · ${esc(r.machine_no)}</h2><p>${esc(r.symptom)}</p>
+    <div class="field"><label for="rpWhy">เหตุผล * (ผู้แจ้งเห็นเมื่อสแกน QR อีกครั้ง)</label><textarea id="rpWhy" class="inp" rows="2" maxlength="300"></textarea></div>
+    <div class="fbar">${['แจ้งซ้ำ มีใบงานแล้ว', 'แก้ไขแล้ว ใช้งานได้', 'ตรวจแล้วไม่พบอาการ'].map(t => `<button type="button" class="chip" data-rpt>${t}</button>`).join('')}</div>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="rpGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button></div>`);
+  $$('#modal [data-rpt]').forEach(b => b.onclick = () => { $('#rpWhy').value = b.textContent; });
+  $('#rpGo').onclick = e => { const why = $('#rpWhy').value.trim(); if (!why) return toast('ใส่เหตุผล'); saveOps(e.currentTarget, sb.rpc('qr_report_handle', { p_id: r.id, p_request: null, p_note: why }), 'บันทึกแล้ว'); };
+}
+// เรื่องใหม่จาก QR ขึ้นเองภายใน 1 นาที ไม่ต้องรีเฟรช
+setInterval(async () => {
+  if (!S.me || document.hidden || !D.hasQrRep || !canCrew()) return;
+  const { data, error } = await sb.from('qr_reports').select('*').order('created_at', { ascending: false }); if (error || !S.me) return;
+  const had = new Set((D.qrReps || []).map(r => r.id)), add = data.filter(r => r.status === 'new' && !had.has(r.id)); D.qrReps = data;
+  if (!add.length) return;
+  toast(`มีแจ้งซ่อมจาก QR: ${add[0].machine_no}${add.length > 1 ? ` และอีก ${add.length - 1} เรื่อง` : ''}`);
+  if (['home', 'scan'].includes(S.view) && !$('#modal') && !document.activeElement?.matches('input,textarea,select')) render();
+}, 60000);
 async function qcPage() {
   $('#actbar')?.remove(); document.body.classList.remove('has-actbar', 'view-detail');
-  const shell = body => { $('#app').innerHTML = `<div class="qc"><div class="qc-top">${LOGO}<span>CAPD <b>Maintenance</b></span><small>ตรวจก่อนใช้งาน</small></div>${body}
-    <div class="qc-foot"><span class="sub">พนักงานที่มีบัญชีในระบบ</span><button class="btn ghost sm" id="qcLogin">เข้าสู่ระบบ</button></div></div>`;
+  const shell = body => { $('#app').innerHTML = `<div class="qc"><div class="qc-top">${LOGO}<span>CAPD <b>Maintenance</b></span><button class="btn ghost sm" id="qcLogin">เข้าสู่ระบบ</button></div>${body}</div>`;
+    $('#qcRep') && ($('#qcRep').onclick = () => qcReport(f));
     $('#qcLogin').onclick = () => { try { history.replaceState(null, '', location.pathname + (PENDING_M ? '?m=' + encodeURIComponent(PENDING_M) : '')); } catch (e) {} renderLogin(); }; };
   shell('<div class="qc-card"><div class="loading">กำลังโหลด…</div></div>');
   let f;
@@ -2224,7 +2289,8 @@ async function qcPage() {
   catch (e) { return shell(`<div class="qc-card"><div class="err">เชื่อมต่อระบบไม่ได้ ลองใหม่อีกครั้ง</div><button class="btn" onclick="location.reload()">ลองใหม่</button></div>`); }
   if (f.error) return shell(`<div class="qc-card"><div class="err">${esc(f.error)}</div></div>`);
   D.guides = f.guides || []; const gl = (D.guides.length ? `<div class="qc-card" id="qcG">${guideList(D.guides, f.machine_no)}</div>` : '') + ((f.docs || []).length ? `<div class="qc-card" id="qcDocs"><b class="gd-h">WI / คู่มือของเครื่องนี้</b><ul class="snl">${f.docs.map(d => `<li>${esc(d.title)} <span class="sub">${esc(docRef(d))}</span></li>`).join('')}</ul><p class="sub">เข้าสู่ระบบด้านล่างเพื่อเปิดไฟล์ หรือขอดูจากหัวหน้างาน</p></div>` : '');
-  const head = `<div class="qc-m"><b class="mono">${esc(f.machine_no)}</b><span>${esc(f.machine_name || '')}</span><small class="sub">${esc(f.location || '')} · ${dmy(todayIso())}</small></div>${stateBox(f.state)}${bookNow(f.bookings)}${f.cal_ban ? `<div class="ban" role="alert"><b>ห้ามใช้เครื่องนี้</b><span>สอบเทียบไม่ผ่าน ${dmy(f.cal_ban)} · ติดต่อหัวหน้างาน</span></div>` : ''}`;
+  const head = `<div class="qc-m"><b class="mono">${esc(f.machine_no)}</b><span>${esc(f.machine_name || '')}</span><small class="sub">${esc(f.location || '')} · ${dmy(todayIso())}</small></div>${stateBox(f.state)}${bookNow(f.bookings)}${f.cal_ban ? `<div class="ban" role="alert"><b>ห้ามใช้เครื่องนี้</b><span>สอบเทียบไม่ผ่าน ${dmy(f.cal_ban)} · ติดต่อหัวหน้างาน</span></div>` : ''}${f.reports ? `<button type="button" class="btn" id="qcRep">${IC.warn}<span>แจ้งซ่อมเครื่องนี้</span></button><div id="qcReps">${qcReps(f.reports)}</div>` : ''}`;
+  QC_F = f.reports ? f : null;
   const doneBox = d => `<div class="qc-card qc-done ${d.ng ? 'ng' : 'ok'}">${head}<div class="qc-res">${d.ng ? `<b class="bad-t">พบ NG ${d.ng} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>'}<span>ตรวจแล้ววันนี้ โดย ${esc(d.by)} · ${hhmm(d.at)} น.</span></div>
     ${d.ng ? '<p class="qc-warn">แจ้งหัวหน้างานทันที และอย่าเดินเครื่องจนกว่าจะได้รับอนุญาต · ผลตรวจขึ้นในระบบให้ Foreman Shift แจ้งซ่อมต่อแล้ว</p>' : f.cal_ban || (f.state && f.state.k !== 'ok') ? '' : '<p class="sub">ใช้งานเครื่องได้ตามปกติ</p>'}</div>${gl}`;
   if (f.done) return shell(doneBox(f.done));
@@ -2433,11 +2499,11 @@ function guideView(id, no) {
   modal(`<div class="h-row" style="margin:0 0 6px"><h2 style="margin:0;flex:1">${esc(g.title)}</h2><button class="btn ghost" data-close>ปิด</button></div>
     ${stop ? '<div class="ban" role="alert"><b>ห้ามแก้เอง</b><span>ทำตามขั้นตอนด้านล่าง แล้วแจ้งซ่อม</span></div>' : ''}${g.warn ? `<div class="gd-warn"><b>ข้อควรระวัง</b> ${esc(g.warn)}</div>` : ''}
     <ol class="gd-steps">${g.steps.map((s, i) => `<li><span>${esc(s.t)}</span>${s.img ? imgTag(s.img, 'รูปขั้นตอนที่ ' + (i + 1)) : ''}</li>`).join('')}</ol>
-    ${live ? `<div class="btns gd-act">${stop ? (S.me ? '<button class="btn" data-gr="report">แจ้งซ่อม</button>' : '') : `<button class="btn ok" data-gr="ok">แก้หายแล้ว</button><button class="btn" data-gr="no">${S.me ? 'ไม่หาย · แจ้งซ่อม' : 'ไม่หาย'}</button>`}</div>${S.me ? '' : '<p class="sub" id="gdMsg">ถ้าไม่หายหรือไม่แน่ใจ ให้หยุดเครื่องแล้วแจ้งหัวหน้างาน</p>'}` : ''}`, 'wide');
+    ${live ? `<div class="btns gd-act">${stop ? (S.me || QC_F ? '<button class="btn" data-gr="report">แจ้งซ่อม</button>' : '') : `<button class="btn ok" data-gr="ok">แก้หายแล้ว</button><button class="btn" data-gr="no">${S.me || QC_F ? 'ไม่หาย · แจ้งซ่อม' : 'ไม่หาย'}</button>`}</div>${S.me ? '' : '<p class="sub" id="gdMsg">ถ้าไม่หายหรือไม่แน่ใจ ให้หยุดเครื่องแล้วแจ้งหัวหน้างาน</p>'}` : ''}`, 'wide');
   $$('#modal [data-gr]').forEach(b => b.onclick = async () => {
     const r = b.dataset.gr; $$('#modal [data-gr]').forEach(x => x.disabled = true);
     if (r !== 'report') { try { await sb.rpc('guide_vote', { p_id: g.id, p_ok: r === 'ok', p_key: QC_KEY || null }); } catch (x) { /* ตัวนับไม่กระทบการแจ้งซ่อม */ } }
-    if (!S.me) { $('.gd-act').remove(); $('#gdMsg').textContent = r === 'ok' ? 'บันทึกแล้ว ใช้งานเครื่องต่อได้' : 'หยุดใช้เครื่อง แล้วแจ้งหัวหน้างานทันที'; return; }
+    if (!S.me) { if (r !== 'ok' && QC_F) { closeModal(); return qcReport(QC_F, g.title + (r === 'no' ? ' (ทำตามคู่มือแล้วไม่หาย)' : '')); } $('.gd-act').remove(); $('#gdMsg').textContent = r === 'ok' ? 'บันทึกแล้ว ใช้งานเครื่องต่อได้' : 'หยุดใช้เครื่อง แล้วแจ้งหัวหน้างานทันที'; return; }
     closeModal();
     if (r === 'ok' && (isOp() || !canCreate())) return toast('บันทึกแล้ว ขอบคุณครับ');
     if (!canReport()) return toast('บทบาทนี้เปิดใบงานไม่ได้ แจ้ง Foreman Shift');
@@ -3782,7 +3848,7 @@ async function backupAll() {
     const flat = rows => rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v != null && typeof v === 'object' ? JSON.stringify(v) : v])));
     const wb = XLSX.utils.book_new();
     const tx = D.hasParts ? ((await sb.from('part_tx').select('*').order('at')).data || []) : [];
-    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []], ['fix_guides', D.guides || []], ['contracts', D.contracts], ['budgets', D.budgets], ['vendor_reviews', D.reviews], ['bookings', D.bookings], ['shift_notes', D.shifts], ['crew', D.crew], ['crew_skills', D.skills]]
+    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []], ['fix_guides', D.guides || []], ['contracts', D.contracts], ['budgets', D.budgets], ['vendor_reviews', D.reviews], ['bookings', D.bookings], ['shift_notes', D.shifts], ['qr_reports', D.qrReps || []], ['crew', D.crew], ['crew_skills', D.skills]]
       .forEach(([n, rows]) => XLSX.utils.book_append_sheet(wb, rows.length ? XLSX.utils.json_to_sheet(flat(rows)) : XLSX.utils.aoa_to_sheet([['(ไม่มีข้อมูล)']]), n));
     XLSX.writeFile(wb, 'CAPD-Backup-' + todayStr() + '.xlsx');
     toast(`สำรองแล้ว: ใบงาน ${D.requests.length} · ประวัติ ${(logs || []).length} · เครื่อง ${D.machines.length} · ผู้ใช้ ${D.profiles.length}`);
@@ -3862,7 +3928,8 @@ function bind() {
   $$('[data-scan]').forEach(a => a.onclick = e => { e.preventDefault(); openScan(a.dataset.scan); });
   $$('[data-dash]').forEach(b => b.onclick = () => { S.dashType = b.dataset.dash; render(); });
   $('#dashPrint') && ($('#dashPrint').onclick = () => window.print());
-  $$('[data-newfor]').forEach(b => b.onclick = () => { S.prefill = b.dataset.newfor; S.view = 'new'; render(); window.scrollTo(0, 0); });
+  $$('[data-repopen]').forEach(b => b.onclick = () => repOpen(b.dataset.repopen)); $$('[data-repno]').forEach(b => b.onclick = () => repDismiss(b.dataset.repno));
+  $$('[data-newfor]').forEach(b => b.onclick = () => { if (S.rep) { S.rep = null; S.prefillSym = null; } S.prefill = b.dataset.newfor; S.view = 'new'; render(); window.scrollTo(0, 0); });
   bindOps();
   $$('[data-gdedit]').forEach(b => b.onclick = () => guideForm(b.dataset.gdedit));
   $$('[data-guidejob]').forEach(b => b.onclick = () => guideFromJob(b.dataset.guidejob));
@@ -3968,6 +4035,7 @@ function bind() {
     ms.onchange = () => { const m = M(ms.value); const mp0 = mPhotos(ms.value)[0]; $('#mInfo').innerHTML = ms.value ? `${mp0 ? `<div class="minfo-ph">${imgTag(mp0.path, 'รูปเครื่อง ' + ms.value)}</div>` : ''}<div class="mcard"><div><span>Model</span>${esc(m.model || '-')}</div><div><span>Serial</span>${esc(m.serial_number || '-')}</div><div><span>Location</span>${esc(m.location || '-')}</div><div><span>Priority</span>${esc(m.priority)}</div><div><span>Member ผู้รับผิดชอบ</span>${esc(nm(m.responsibility))}</div><div><span>Vendor</span>${esc(m.supplier || '-')}</div>${m.parent_machine ? `<div><span>เป็นอุปกรณ์ของ</span>${esc(m.parent_machine)} ${esc(M(m.parent_machine).machine_name || '')}</div>` : ''}</div>` : ''; };
     const mOn = ms.onchange; ms.onchange = () => { mOn(); nGuides(); };
     if (S.prefill) { ms.onchange(); S.prefill = null; }
+    if (S.rep?.machine_down) { $('#nDown').checked = true; $('#nDownBox').hidden = false; $('#nDownAt').value = localInput(S.rep.created_at); }
     if (S.prefillFirst) { $('#nFirst').value = S.prefillFirst; S.prefillFirst = null; }
     const mq = $('#nMachineQ');
     if (mq) mq.oninput = () => { const k = mq.value.trim().toLowerCase(); let first = null, n = 0;
@@ -3986,9 +4054,11 @@ function bind() {
       const self = document.querySelector('input[name=nMode]:checked').value === 'self';
       let closed = null; if (self) { closed = readClose('sf'); if (!closed) return; }
       $('#bSubmit').disabled = true;
+      const rep = S.rep && S.rep.machine_no === ms.value ? S.rep : null;
       try {
+        if (rep) { const { data: now } = await sb.from('qr_reports').select('*').eq('id', rep.id); if (now?.[0] && now[0].status !== 'new') { toast('มีคนจัดการเรื่องนี้แล้ว'); S.rep = null; S.prefillSym = null; S.view = 'home'; return reload(); } }
         const folder = crypto.randomUUID();
-        const attachments = [...await uploadFiles(folder, 'photo', filesOf('nPhoto')), ...(self ? await uploadFiles(folder, 'close', filesOf('sfFiles')) : [])];
+        const attachments = [...(rep ? rep.photos.map((p, i) => ({ kind: 'photo', name: `qr-${i + 1}.jpg`, path: p, by: S.me.email, at: rep.created_at })) : []), ...await uploadFiles(folder, 'photo', filesOf('nPhoto')), ...(self ? await uploadFiles(folder, 'close', filesOf('sfFiles')) : [])];
         const down = $('#nDown').checked, downAt = down && $('#nDownAt').value ? new Date($('#nDownAt').value).toISOString() : null;
         const row = { machine_no: ms.value, reporter: S.me.email, symptom: sym, machine_down: down, down_since: downAt, first_fix: $('#nFirst').value.trim() || null, urgency: document.querySelector('input[name=nUrg]:checked').value, attachments };
         const issues = closed?._issue || []; if (closed) delete closed._issue;
@@ -3998,7 +4068,8 @@ function bind() {
         if (issues.length) { try { await issueParts(data.id, issues); } catch (e) { toast('ปิดงานแล้ว แต่เบิกอะไหล่ไม่สำเร็จ: ' + (e.message || e)); } }
         await addLog(data.id, self ? 'เปิดใบงานและแก้ไขเอง · ปิดงาน · ' + closed.fix_detail : 'เปิดใบงานแจ้งซ่อม ส่ง Foreman Day อนุมัติ');
         toast(data.id + (self ? ' บันทึกและปิดงานแล้ว' : ' ส่งแล้ว รอ Foreman Day อนุมัติ'));
-        S.prefillSym = null; await loadAll(); openDetail(data.id);
+        if (rep) { const h = await sb.rpc('qr_report_handle', { p_id: rep.id, p_request: data.id, p_note: null }); if (h.error) toast('เปิดใบงานแล้ว แต่ปิดเรื่องจาก QR ไม่สำเร็จ: ' + h.error.message); }
+        S.rep = null; S.prefillSym = null; await loadAll(); openDetail(data.id);
       } catch (err) { $('#bSubmit').disabled = false; fail(err); }
     };
   }
