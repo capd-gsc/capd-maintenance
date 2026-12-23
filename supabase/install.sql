@@ -1473,6 +1473,27 @@ begin
   raise exception 'ระดับต้องเป็น 1–4';
 end $$;
 
+-- เครื่องที่ไม่ต้องประเมินทักษะ (ยังแจ้งซ่อม PM และ QR ได้ตามปกติ · ผลประเมินเดิมไม่ถูกลบ)
+create table if not exists public.crew_skip (
+  machine_no text primary key references public.machines(machine_no) on update cascade on delete cascade
+);
+-- งานอื่นที่ไม่ใช่เครื่องจักร เช่น ขับโฟล์คลิฟท์ · ในหน้าเว็บและฟังก์ชันอ้างด้วย 'task:<id>'
+create table if not exists public.crew_tasks (
+  id         bigint generated always as identity primary key,
+  name       text not null check (btrim(name) <> '' and length(name) <= 80),
+  active     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists crew_tasks_name on public.crew_tasks(lower(btrim(name)));
+create table if not exists public.crew_task_skills (
+  crew_id bigint not null references public.crew(id) on delete cascade,
+  task_id bigint not null references public.crew_tasks(id) on delete cascade,
+  lv      smallint not null check (lv between 1 and 4),
+  set_by  text not null default public.my_email(),
+  set_at  timestamptz not null default now(),
+  primary key (crew_id, task_id)
+);
+
 -- พนักงานตามรายชื่อในผู้ใช้และสิทธิ์ (ไม่รวมบทบาท Manager และ Admin ที่ทำ SAP/PO)
 create or replace function public.crew_add_staff(p_email text, p_name text) returns void
 language plpgsql security definer set search_path = public as $$
@@ -1513,6 +1534,21 @@ grant execute on function public.can_crew() to anon, authenticated;
 create or replace function public.crew_shift_ok(p_kind text, p_shift text) returns boolean
 language sql immutable as $$ select p_shift is null or p_shift in ('A','B') or (p_kind = 'staff' and p_shift in ('C','D')) $$;
 
+-- บันทึกระดับ 1 ช่อง (เครื่องจักร หรือ task:<id>) · ระดับเท่าเดิมไม่เปลี่ยนผู้ประเมินและวันที่ ยกเว้น p_touch
+create or replace function public.crew_put(p_crew bigint, p_key text, p_lv smallint, p_touch boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare t bigint := substring(p_key from '^task:([0-9]+)$')::bigint;
+begin
+  if t is not null then
+    insert into public.crew_task_skills(crew_id, task_id, lv) values (p_crew, t, p_lv)
+      on conflict (crew_id, task_id) do update set lv = excluded.lv, set_by = excluded.set_by, set_at = now() where p_touch or crew_task_skills.lv <> excluded.lv;
+  else
+    insert into public.crew_skills(crew_id, machine_no, lv, level) values (p_crew, p_key, p_lv, case p_lv when 1 then 'train' else 'ok' end)
+      on conflict (crew_id, machine_no) do update set lv = excluded.lv, level = excluded.level, set_by = excluded.set_by, set_at = now() where p_touch or crew_skills.lv <> excluded.lv;
+  end if;
+end $$;
+revoke execute on function public.crew_put(bigint, text, smallint, boolean) from public, anon, authenticated;
+
 -- เพิ่มผู้ช่วยหลายคนพร้อมกัน (names) หรือแก้ 1 คน (id) พร้อมระดับของแต่ละเครื่อง [{m, l}]
 create or replace function public.crew_save(p jsonb) returns void
 language plpgsql security definer set search_path = public as $$
@@ -1534,27 +1570,34 @@ begin
     end loop;
     if cardinality(ids) = 0 then raise exception 'ใส่ชื่ออย่างน้อย 1 คน'; end if;
   end if;
-  delete from public.crew_skills s where s.crew_id = any(ids) and not exists (select 1 from jsonb_array_elements(p->'skills') x where x->>'m' = s.machine_no);
-  insert into public.crew_skills(crew_id, machine_no, lv, level) select i, x->>'m', public.crew_lv(x->>'l'), case public.crew_lv(x->>'l') when 1 then 'train' else 'ok' end from unnest(ids) i, jsonb_array_elements(p->'skills') x
-    on conflict (crew_id, machine_no) do update set lv = excluded.lv, level = excluded.level, set_by = excluded.set_by, set_at = now() where crew_skills.lv <> excluded.lv;
+  -- keys = ช่องที่แสดงในฟอร์ม: ลบเฉพาะช่องที่เห็นแล้วเว้นว่าง (เครื่องที่ซ่อนไว้ผลเดิมอยู่ครบ)
+  delete from public.crew_skills s where s.crew_id = any(ids) and (p->'keys' is null or p->'keys' ? s.machine_no) and not exists (select 1 from jsonb_array_elements(p->'skills') x where x->>'m' = s.machine_no);
+  delete from public.crew_task_skills s where s.crew_id = any(ids) and p->'keys' ? ('task:' || s.task_id) and not exists (select 1 from jsonb_array_elements(p->'skills') x where x->>'m' = 'task:' || s.task_id);
+  perform public.crew_put(i, x->>'m', public.crew_lv(x->>'l')) from unnest(ids) i, jsonb_array_elements(p->'skills') x;
 end $$;
 -- แก้จากหน้าเครื่อง: ใครใช้เครื่องนี้ได้ [{c, l}]
 create or replace function public.crew_machine_save(p_machine text, p_skills jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if not public.can_crew() then raise exception 'เฉพาะ Foreman และผู้ดูแลระบบ'; end if;
-  delete from public.crew_skills s using public.crew c where c.id = s.crew_id and c.active and s.machine_no = p_machine and not exists (select 1 from jsonb_array_elements(p_skills) x where (x->>'c')::bigint = s.crew_id);
-  insert into public.crew_skills(crew_id, machine_no, lv, level) select (x->>'c')::bigint, p_machine, public.crew_lv(x->>'l'), case public.crew_lv(x->>'l') when 1 then 'train' else 'ok' end from jsonb_array_elements(p_skills) x
-    on conflict (crew_id, machine_no) do update set lv = excluded.lv, level = excluded.level, set_by = excluded.set_by, set_at = now() where crew_skills.lv <> excluded.lv;
+  if p_machine like 'task:%' then
+    delete from public.crew_task_skills s using public.crew c where c.id = s.crew_id and c.active and 'task:' || s.task_id = p_machine and not exists (select 1 from jsonb_array_elements(p_skills) x where (x->>'c')::bigint = s.crew_id);
+  else
+    delete from public.crew_skills s using public.crew c where c.id = s.crew_id and c.active and s.machine_no = p_machine and not exists (select 1 from jsonb_array_elements(p_skills) x where (x->>'c')::bigint = s.crew_id);
+  end if;
+  perform public.crew_put((x->>'c')::bigint, p_machine, public.crew_lv(x->>'l')) from jsonb_array_elements(p_skills) x;
 end $$;
 -- ประเมินทีละช่องในตาราง (0 = ล้างผลประเมิน) · กดระดับเดิมซ้ำ = ยืนยันผลประเมินวันนี้
 create or replace function public.crew_rate(p_crew bigint, p_machine text, p_lv int) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if not public.can_crew() then raise exception 'เฉพาะ Foreman และผู้ดูแลระบบ'; end if;
-  if p_lv = 0 then delete from public.crew_skills where crew_id = p_crew and machine_no = p_machine; return; end if;
-  insert into public.crew_skills(crew_id, machine_no, lv, level) values (p_crew, p_machine, public.crew_lv(p_lv::text), case p_lv when 1 then 'train' else 'ok' end)
-    on conflict (crew_id, machine_no) do update set lv = excluded.lv, level = excluded.level, set_by = excluded.set_by, set_at = now();
+  if p_lv = 0 then
+    delete from public.crew_skills where crew_id = p_crew and machine_no = p_machine;
+    delete from public.crew_task_skills where crew_id = p_crew and 'task:' || task_id = p_machine;
+    return;
+  end if;
+  perform public.crew_put(p_crew, p_machine, public.crew_lv(p_lv::text), true);
 end $$;
 -- จัดกะหลายคนพร้อมกัน [{c, s}]
 create or replace function public.crew_shifts_save(p jsonb) returns void
@@ -1564,13 +1607,32 @@ begin
   if exists (select 1 from jsonb_array_elements(p) x join public.crew c on c.id = (x->>'c')::bigint where not public.crew_shift_ok(c.kind, nullif(x->>'s', ''))) then raise exception 'ผู้ช่วยมีเฉพาะกะ A และ B'; end if;
   update public.crew c set shift = nullif(x->>'s', '') from jsonb_array_elements(p) x where c.id = (x->>'c')::bigint;
 end $$;
+-- เลือกเครื่องที่ไม่ต้องประเมิน และงานอื่น {skip: [เลขเครื่อง], tasks: [{id, name, active}]}
+create or replace function public.crew_setup_save(p jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare x jsonb; nm text;
+begin
+  if not public.can_crew() then raise exception 'เฉพาะ Foreman และผู้ดูแลระบบ'; end if;
+  delete from public.crew_skip where not coalesce(p->'skip', '[]') ? machine_no;
+  insert into public.crew_skip(machine_no) select m.machine_no from public.machines m where coalesce(p->'skip', '[]') ? m.machine_no on conflict do nothing;
+  for x in select e from jsonb_array_elements(coalesce(p->'tasks', '[]')) e loop
+    nm := btrim(coalesce(x->>'name', ''));
+    if nm = '' or length(nm) > 80 then raise exception 'ชื่องานต้องมี 1–80 ตัวอักษร'; end if;
+    if exists (select 1 from public.crew_tasks where lower(btrim(name)) = lower(nm) and id is distinct from (x->>'id')::bigint) then raise exception 'มีงานชื่อ % อยู่แล้ว', nm; end if;
+    if x->>'id' is null then insert into public.crew_tasks(name) values (nm);
+    else update public.crew_tasks set name = nm, active = coalesce((x->>'active')::boolean, true) where id = (x->>'id')::bigint; end if;
+  end loop;
+end $$;
+create or replace function public.crew_task_delete(p_id bigint) returns void
+language plpgsql security definer set search_path = public as $$
+begin if not public.can_crew() then raise exception 'เฉพาะ Foreman และผู้ดูแลระบบ'; end if; delete from public.crew_tasks where id = p_id; end $$;
 create or replace function public.crew_delete(p_id bigint) returns void
 language plpgsql security definer set search_path = public as $$
 begin if not public.can_crew() then raise exception 'เฉพาะ Foreman และผู้ดูแลระบบ'; end if;
   if exists (select 1 from public.crew where id = p_id and kind = 'staff') then raise exception 'พนักงานมาจากผู้ใช้และสิทธิ์ ลบที่นี่ไม่ได้'; end if;
   delete from public.crew where id = p_id; end $$;
-revoke execute on function public.crew_save(jsonb), public.crew_machine_save(text, jsonb), public.crew_delete(bigint), public.crew_rate(bigint, text, int), public.crew_shifts_save(jsonb) from public;
-grant execute on function public.crew_save(jsonb), public.crew_machine_save(text, jsonb), public.crew_delete(bigint), public.crew_rate(bigint, text, int), public.crew_shifts_save(jsonb) to anon, authenticated;
+revoke execute on function public.crew_save(jsonb), public.crew_machine_save(text, jsonb), public.crew_delete(bigint), public.crew_rate(bigint, text, int), public.crew_shifts_save(jsonb), public.crew_setup_save(jsonb), public.crew_task_delete(bigint) from public;
+grant execute on function public.crew_save(jsonb), public.crew_machine_save(text, jsonb), public.crew_delete(bigint), public.crew_rate(bigint, text, int), public.crew_shifts_save(jsonb), public.crew_setup_save(jsonb), public.crew_task_delete(bigint) to anon, authenticated;
 
 alter table public.crew enable row level security;
 alter table public.crew_skills enable row level security;
@@ -1580,6 +1642,15 @@ create policy crew_read on public.crew for select to authenticated using (public
 create policy crew_skills_read on public.crew_skills for select to authenticated using (public.cur_any());
 revoke all on public.crew, public.crew_skills from anon, authenticated;
 grant select on public.crew, public.crew_skills to authenticated;
+do $$ declare t text; begin
+  foreach t in array array['crew_skip','crew_tasks','crew_task_skills'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists %I on public.%I', t || '_read', t);
+    execute format('create policy %I on public.%I for select to authenticated using (public.cur_any())', t || '_read', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+    execute format('grant select on public.%I to authenticated', t);
+  end loop;
+end $$;
 
 -- ===== 0896 qr reports: แจ้งซ่อมจาก QR โดยไม่ต้อง Login =====
 -- คนที่ไม่มีบัญชีสแกน QR แล้วแจ้งอาการได้ · ยังไม่เป็นใบงาน จนกว่า Foreman จะตรวจแล้วเปิดใบแจ้งซ่อม
@@ -1932,7 +2003,7 @@ create or replace function public.capd_apply_trial(p_on boolean) returns text
 language plpgsql security definer set search_path = public as $$
 declare
   p record;
-  tabs text[] := array['app_users','machines','requests','request_logs','documents','spare_parts','part_tx','vendors','machine_photos','checklist_templates','checklist_runs','floor_plans','machine_check_keys','cal_results','fix_guides','vendor_reviews','contracts','budgets','bookings','shift_notes','crew','crew_skills','qr_reports'];
+  tabs text[] := array['app_users','machines','requests','request_logs','documents','spare_parts','part_tx','vendors','machine_photos','checklist_templates','checklist_runs','floor_plans','machine_check_keys','cal_results','fix_guides','vendor_reviews','contracts','budgets','bookings','shift_notes','crew','crew_skills','crew_skip','crew_tasks','crew_task_skills','qr_reports'];
 begin
   for p in select schemaname, tablename, policyname from pg_policies
            where (schemaname = 'public' and tablename = any(tabs))
@@ -1950,7 +2021,7 @@ begin
     grant select, insert, update, delete on public.fix_guides, public.contracts, public.budgets to anon;
     grant select, insert, update on public.vendor_reviews to anon;
     grant select, insert, delete on public.bookings, public.shift_notes to anon;
-    grant select on public.crew, public.crew_skills, public.qr_reports to anon;
+    grant select on public.crew, public.crew_skills, public.crew_skip, public.crew_tasks, public.crew_task_skills, public.qr_reports to anon;
     grant usage, select on all sequences in schema public to anon;
     grant execute on function public.ensure_pmcal_jobs() to anon;
     grant execute on function public.pmcal_auto_on(), public.set_pmcal_auto(boolean), public.open_pmcal_job(text, text) to anon;
@@ -1958,7 +2029,7 @@ begin
     grant execute on function public.rename_machine(text, text) to anon;
   else
     revoke all on public.app_users, public.machines, public.requests, public.request_logs, public.documents, public.spare_parts, public.vendors, public.part_tx, public.machine_photos, public.checklist_templates, public.checklist_runs, public.floor_plans, public.machine_check_keys from anon;
-    revoke all on public.cal_results, public.fix_guides, public.vendor_reviews, public.contracts, public.budgets, public.bookings, public.shift_notes, public.crew, public.crew_skills, public.qr_reports from anon;
+    revoke all on public.cal_results, public.fix_guides, public.vendor_reviews, public.contracts, public.budgets, public.bookings, public.shift_notes, public.crew, public.crew_skills, public.crew_skip, public.crew_tasks, public.crew_task_skills, public.qr_reports from anon;
     revoke usage, select on all sequences in schema public from anon;
     revoke execute on function public.ensure_pmcal_jobs() from anon;
     revoke execute on function public.pmcal_auto_on(), public.set_pmcal_auto(boolean), public.open_pmcal_job(text, text) from anon;
