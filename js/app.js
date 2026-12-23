@@ -2656,54 +2656,106 @@ function opsHome() {
 /* ---------- ใครใช้เครื่องไหนได้ ---------- */
 const canCrew = () => is('foreman_day', 'foreman_shift', 'admin');
 const crewOn = () => (D.crew || []).filter(c => c.active);
-const SK = { ok: 'ใช้ได้', train: 'กำลังฝึก' };
-const lvOf = (cid, no) => (D.skills || []).find(s => s.crew_id === cid && s.machine_no === no)?.level || '';
-const byShift = cs => [...SHIFTS, null].map(s => [s, cs.filter(c => (c.shift || null) === s).sort((a, b) => a.name.localeCompare(b.name, 'th'))]);
-const crewChip = (c, no) => `<span class="cw ${lvOf(c.id, no)}">${esc(c.name)}${lvOf(c.id, no) === 'train' ? ' <small>กำลังฝึก</small>' : ''}</span>`;
-// แถวของแต่ละกะ · เตือนกะที่มีคนในรายชื่อ แต่ไม่มีใครใช้เครื่องนี้ได้
-function crewLines(no, only) {
-  const all = crewOn(), can = all.filter(c => lvOf(c.id, no));
-  return byShift(can).filter(([s, l]) => (!only || s === only) && (l.length || (s && all.some(c => c.shift === s)))).map(([s, l]) => `<div class="cw-l"><b>${s ? 'กะ ' + s : 'ไม่ระบุกะ'}</b><div>${l.map(c => crewChip(c, no)).join('')}${s && !l.some(c => lvOf(c.id, no) === 'ok') ? '<span class="bad-t">ยังไม่มีคนใช้ได้</span>' : ''}</div></div>`).join('');
+// Skill matrix 4 ระดับ
+const SKL = [null,
+  ['ทำได้เมื่อมีผู้แนะนำ', 'ปฏิบัติงานพื้นฐานได้เมื่อได้รับคำแนะนำและการติดตามใกล้ชิด'],
+  ['ทำงานทั่วไปได้ด้วยตนเอง', 'ปฏิบัติงานในสถานการณ์ปกติได้ และรู้ว่าเมื่อใดควรขอความช่วยเหลือ'],
+  ['รับมือสถานการณ์ซับซ้อนได้', 'วิเคราะห์ปัญหาและเลือกแนวทางดำเนินการที่เหมาะสมภายในขอบเขตหน้าที่'],
+  ['ถ่ายทอดและช่วยปรับปรุงงานได้', 'ให้คำแนะนำผู้อื่นและช่วยพัฒนาวิธีทำงานในเรื่องนั้นได้']];
+// พนักงาน = มีชื่อในผู้ใช้และสิทธิ์ · ผู้ช่วย = พิมพ์ชื่อเอง
+const KIND = { staff: 'พนักงาน', helper: 'ผู้ช่วย' }, KSH = { staff: SHIFTS, helper: ['A', 'B'] };
+const kindOf = c => c.kind || (c.email ? 'staff' : 'helper');
+let skFrom = null, skMap = new Map();
+const skOf = (cid, no) => { if (skFrom !== D.skills) { skFrom = D.skills; skMap = new Map((D.skills || []).map(s => [s.crew_id + '|' + s.machine_no, s])); } return skMap.get(cid + '|' + no); };
+const lvOf = (cid, no) => { const s = skOf(cid, no); return s ? s.lv || (s.level === 'ok' ? 2 : 1) : 0; };
+const pie = n => `<i class="pie p${n}" aria-hidden="true"></i>`;
+const byShift = cs => Object.keys(KIND).flatMap(k => [...SHIFTS, null].map(s => [k, s, cs.filter(c => kindOf(c) === k && (c.shift || null) === s).sort((a, b) => a.name.localeCompare(b.name, 'th'))]));
+const shText = s => s ? 'กะ ' + s : 'ไม่ระบุกะ';
+const lvChip = (text, n, title) => `<span class="cw l${n}" title="${esc(title || SKL[n][0])}">${pie(n)}${esc(text)} <small>${n}</small></span>`;
+// แถวของแต่ละกะ · เตือนกะที่มีคนในรายชื่อ แต่ยังไม่มีใครใช้เครื่องนี้ได้ด้วยตนเอง
+function crewLines(no, cs) {
+  const can = cs.filter(c => lvOf(c.id, no)); if (!can.length) return '';
+  return byShift(can).filter(([k, s, l]) => l.length || (s && cs.some(c => kindOf(c) === k && c.shift === s))).map(([k, s, l]) => `<div class="cw-l"><b>${KIND[k]} ${shText(s)}</b><div>${l.map(c => lvChip(c.name, lvOf(c.id, no))).join('')}${s && !l.some(c => lvOf(c.id, no) > 1) ? '<span class="bad-t">ยังไม่มีคนทำเองได้</span>' : ''}</div></div>`).join('');
 }
+const skLegend = () => `<div class="mx-leg">${SKL.slice(1).map((x, i) => `<div>${pie(i + 1)}<span><b>${i + 1} ${x[0]}</b><small>${x[1]}</small></span></div>`).join('')}</div>`;
 function crewCard(m) {
   if (!D.hasCrew || m.status === 'Inactive') return '';
-  const any = crewOn().some(c => lvOf(c.id, m.machine_no)), me = crewOn().find(c => c.email === S.me.email), lv = me && lvOf(me.id, m.machine_no);
+  const any = crewOn().some(c => lvOf(c.id, m.machine_no)), me = crewOn().find(c => c.email === S.me.email), lv = me ? lvOf(me.id, m.machine_no) : 0;
   if (!any && !canCrew()) return '';
   return `<section class="box" id="mCrew" style="margin-bottom:14px"><div class="h-row" style="margin:0 0 8px"><h3 style="margin:0">ผู้ที่ใช้เครื่องนี้ได้</h3><span class="sp"></span>${canCrew() && crewOn().length ? `<button class="btn ghost sm" data-cwm="${esc(m.machine_no)}">แก้ไข</button>` : ''}</div>
-    ${any && me && lv !== 'ok' ? `<div class="gd-warn">${lv ? 'คุณกำลังฝึกใช้เครื่องนี้ ต้องมีผู้ที่ใช้ได้อยู่ด้วย' : 'ยังไม่มีชื่อคุณในเครื่องนี้ ถามหัวหน้างานก่อนใช้'}</div>` : ''}${any ? crewLines(m.machine_no) : `<p class="sub">ยังไม่ได้กำหนด${crewOn().length ? '' : ' · เพิ่มรายชื่อที่เมนู "ใครใช้เครื่องไหนได้"'}</p>`}</section>`;
+    ${any && me && lv < 2 ? `<div class="gd-warn">${lv ? 'คุณอยู่ระดับ 1 ใช้เครื่องนี้ได้เมื่อมีผู้แนะนำอยู่ด้วย' : 'ยังไม่มีผลประเมินของคุณในเครื่องนี้ ถามหัวหน้างานก่อนใช้'}</div>` : ''}${any ? crewLines(m.machine_no, crewOn()) + '<p class="sub" style="margin:8px 0 0">ตัวเลข = ระดับทักษะ 1–4 · ระดับ 2 ขึ้นไปทำเองได้</p>' : `<p class="sub">ยังไม่ได้ประเมิน${crewOn().length ? '' : ' · เพิ่มรายชื่อที่เมนู "ใครใช้เครื่องไหนได้"'}</p>`}</section>`;
+}
+// คนและเครื่องตามตัวกรองที่เลือก (ใช้ร่วมกันทั้งตารางและไฟล์ Excel)
+function crewPick() {
+  const g = S.cwG ?? 'staff', sh = S.cwS || '', ty = S.cwY || '', k = (S.cwQ || '').trim().toLowerCase(), hit = t => !k || t.toLowerCase().includes(k), mt = m => hit(m.machine_no + ' ' + (m.machine_name || '')), all = D.machines.filter(m => m.status !== 'Inactive' && !m.parent_machine && (!ty || m.machine_type === ty));
+  const cs = crewOn().filter(c => (!g || kindOf(c) === g) && (!sh || (sh === '-' ? !c.shift : c.shift === sh)));
+  return { g, sh, ty, k, hit, mt, all, cs };
+}
+// ตาราง: ค้นหาเจอเครื่อง = เหลือเฉพาะเครื่องนั้น · เจอชื่อ = เหลือเฉพาะคนนั้น
+function crewMx() { const { k, hit, mt, all, cs } = crewPick(), ms = all.filter(mt), ps = cs.filter(c => hit(c.name)); return { ms: k && !ms.length ? all : k && ps.length ? all : ms, gs: byShift(k && ps.length ? ps : k && !ms.length ? [] : cs).filter(x => x[2].length) }; }
+function crewMatrix() {
+  const { ms, gs } = crewMx(), ps = gs.flatMap(x => x[2]), tag = canCrew() ? 'button' : 'span'; if (!ms.length || !ps.length) return '<div class="empty">ไม่พบรายชื่อหรือเครื่องตามที่เลือก</div>';
+  const cell = (c, m) => { const n = lvOf(c.id, m.machine_no), t = `${c.name} · ${m.machine_no} · ${n ? `ระดับ ${n} ${SKL[n][0]}` : 'ยังไม่ประเมิน'}`; return `<td class="l${n}"><${tag} ${canCrew() ? `type="button" data-rate="${c.id}|${esc(m.machine_no)}"` : 'role="img"'} aria-label="${esc(t)}" title="${esc(t)}">${pie(n)}</${tag}></td>`; };
+  return `${skHelp(innerWidth > 760)}<div class="mx-w" id="mxW"><table class="mx"><thead><tr><th class="mx-n">ชื่อ</th>${ms.map(m => `<th title="${esc(m.machine_name || '')}"><b>${esc(m.machine_no)}</b><small>${esc(m.machine_name || '')}</small></th>`).join('')}</tr></thead>
+    ${gs.map(([k, s, l]) => `<tbody><tr class="mx-g"><th class="mx-n">${KIND[k]} ${shText(s)} <small>${l.length} คน</small></th><td colspan="${ms.length}"></td></tr>${l.map(c => `<tr><th class="mx-n">${canCrew() ? `<button type="button" data-cwp="${c.id}">${esc(c.name)}</button>` : esc(c.name)}</th>${ms.map(m => cell(c, m)).join('')}</tr>`).join('')}
+      <tr class="mx-s"><th class="mx-n">ทำเองได้ (ระดับ 2+)</th>${ms.map(m => { const n = l.filter(c => lvOf(c.id, m.machine_no) > 1).length; return `<td class="${n ? '' : 'z'}">${n}</td>`; }).join('')}</tr></tbody>`).join('')}</table></div>
+    <p class="sub">${canCrew() ? 'กดช่องเพื่อประเมิน · กดชื่อเพื่อแก้กะหรือประเมินหลายเครื่อง · ' : ''}เลื่อนซ้าย–ขวาเพื่อดูเครื่องอื่น</p>`;
 }
 function crewPage() {
   if (!D.hasCrew) return opsOff;
-  const k = (S.cwQ || '').trim().toLowerCase(), sh = S.cwS || '', man = S.cwT === 'man', hit = t => !k || t.toLowerCase().includes(k), cs = crewOn().filter(c => !sh || c.shift === sh);
-  const mOf = c => D.machines.filter(m => m.status !== 'Inactive' && lvOf(c.id, m.machine_no));
-  const ms = D.machines.filter(m => m.status !== 'Inactive' && !m.parent_machine && (hit(m.machine_no + ' ' + (m.machine_name || '')) || cs.some(c => lvOf(c.id, m.machine_no) && hit(c.name))));
-  const ps = cs.filter(c => hit(c.name) || mOf(c).some(m => hit(m.machine_no + ' ' + (m.machine_name || '')))).sort((a, b) => (a.shift || 'Z').localeCompare(b.shift || 'Z') || a.name.localeCompare(b.name, 'th')), off = (D.crew || []).filter(c => !c.active);
-  const edit = c => canCrew() ? `<button class="btn ghost sm" data-cwp="${c.id}">แก้ไข</button>` : '';
-  return `<div class="h-row"><h1>ใครใช้เครื่องไหนได้</h1><span class="sub">${crewOn().length} คน</span><span class="sp"></span>${canCrew() ? '<button class="btn" data-cwp="">+ เพิ่มรายชื่อ</button>' : ''}</div>
-    <div class="fbar"><button class="chip ${man ? '' : 'on'}" data-cwt="mach">ดูตามเครื่อง</button><button class="chip ${man ? 'on' : ''}" data-cwt="man">ดูตามคน</button><span class="sub">|</span><button class="chip ${sh ? '' : 'on'}" data-cws="">ทุกกะ</button>${SHIFTS.map(s => `<button class="chip ${sh === s ? 'on' : ''}" data-cws="${s}">กะ ${s}</button>`).join('')}<div class="sp"></div><input id="cwQ" class="search" type="search" placeholder="ค้นหาชื่อ / เครื่อง" aria-label="ค้นหาชื่อหรือเครื่อง" value="${esc(S.cwQ || '')}"></div>
-    ${!crewOn().length ? '<div class="empty">ยังไม่มีรายชื่อ เริ่มจากเพิ่มชื่อคนในแต่ละกะ ไม่ต้องมีบัญชีก็ได้</div>' : man
-      ? (ps.length ? `<div class="gd-rows">${ps.map(c => { const l = mOf(c); return `<div class="box gd-r"><div><b>${esc(c.name)}</b> <span class="pill s-queue">${c.shift ? 'กะ ' + c.shift : 'ไม่ระบุกะ'}</span><div class="cw-w">${l.length ? l.map(m => `<span class="cw ${lvOf(c.id, m.machine_no)}" title="${esc(m.machine_name || '')}">${esc(m.machine_no)}${lvOf(c.id, m.machine_no) === 'train' ? ' <small>กำลังฝึก</small>' : ''}</span>`).join('') : '<span class="sub">ยังไม่ได้กำหนดเครื่อง</span>'}</div></div>${edit(c)}</div>`; }).join('')}</div>` : '<div class="empty">ไม่พบรายชื่อ</div>')
-      : (ms.length ? `<div class="gd-rows">${ms.map(m => `<div class="box gd-r"><div><a href="?m=${encodeURIComponent(m.machine_no)}" class="folio" data-scan="${esc(m.machine_no)}">${esc(m.machine_no)}</a> ${esc(m.machine_name || '')}${crewLines(m.machine_no, sh) || '<div class="sub">ยังไม่ได้กำหนด</div>'}</div>${canCrew() ? `<button class="btn ghost sm" data-cwm="${esc(m.machine_no)}">แก้ไข</button>` : ''}</div>`).join('')}</div>` : '<div class="empty">ไม่พบเครื่อง</div>')}
-    ${canCrew() && off.length ? `<h3 class="sec">ไม่ได้อยู่ในแผนกแล้ว (${off.length})</h3><div class="gd-rows">${off.map(c => `<div class="box gd-r"><div>${esc(c.name)}</div>${edit(c)}</div>`).join('')}</div>` : ''}`;
+  const { g, sh, ty, k, hit, mt, all, cs } = crewPick(), tab = S.cwT || 'mx', shs = g ? KSH[g] : SHIFTS;
+  const mOf = c => all.filter(m => lvOf(c.id, m.machine_no));
+  const ms = all.filter(m => mt(m) || cs.some(c => lvOf(c.id, m.machine_no) && hit(c.name))), ps = byShift(cs.filter(c => hit(c.name) || mOf(c).some(mt))).flatMap(x => x[2]), off = (D.crew || []).filter(c => !c.active), nosh = crewOn().filter(c => !c.shift && kindOf(c) === 'staff').length;
+  const edit = c => canCrew() ? `<button class="btn ghost sm" data-cwp="${c.id}">แก้ไข</button>` : '', chip = (at, v, on, l) => `<button class="chip ${on ? 'on' : ''}" data-${at}="${esc(v)}">${esc(l)}</button>`;
+  const types = [...new Set(D.machines.filter(m => m.status !== 'Inactive' && !m.parent_machine).map(m => m.machine_type).filter(Boolean))];
+  return `<div class="h-row"><h1>ใครใช้เครื่องไหนได้</h1><span class="sub">พนักงาน ${crewOn().filter(c => kindOf(c) === 'staff').length} คน · ผู้ช่วย ${crewOn().filter(c => kindOf(c) === 'helper').length} คน</span><span class="sp"></span><button class="btn ghost" id="cwXls">Excel</button>${canCrew() ? '<button class="btn ghost" id="cwShift">จัดกะ</button><button class="btn" data-cwp="">+ เพิ่มผู้ช่วย</button>' : ''}</div>
+    ${canCrew() && nosh ? `<div class="gd-warn">พนักงาน ${nosh} คนยังไม่ระบุกะ กด "จัดกะ" เพื่อเลือกครั้งเดียวทุกคน</div>` : ''}
+    <div class="fbar cw-f">${chip('cwt', 'mx', tab === 'mx', 'Skill matrix')}${chip('cwt', 'mach', tab === 'mach', 'ดูตามเครื่อง')}${chip('cwt', 'man', tab === 'man', 'ดูตามคน')}<div class="sp"></div><input id="cwQ" class="search" type="search" placeholder="ค้นหาชื่อ / เครื่อง" aria-label="ค้นหาชื่อหรือเครื่อง" value="${esc(S.cwQ || '')}"></div>
+    <div class="fbar cw-f">${chip('cwg', 'staff', g === 'staff', 'พนักงาน')}${chip('cwg', 'helper', g === 'helper', 'ผู้ช่วย')}${chip('cwg', '', !g, 'ทั้งหมด')}<span class="sub">|</span>${chip('cws', '', !sh, 'ทุกกะ')}${shs.map(s => chip('cws', s, sh === s, 'กะ ' + s)).join('')}${types.length > 1 ? `<span class="sub">|</span><select id="cwY" class="inp" aria-label="ประเภทเครื่อง"><option value="">ทุกประเภทเครื่อง</option>${types.map(t => `<option ${t === ty ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}</div>
+    ${!cs.length ? `<div class="empty">${g === 'helper' ? 'ยังไม่มีผู้ช่วยในกะนี้ กด "+ เพิ่มผู้ช่วย"' : 'ยังไม่มีรายชื่อในกะนี้'}</div>` : tab === 'mx' ? crewMatrix() : tab === 'man'
+      ? (ps.length ? `<div class="gd-rows">${ps.map(c => { const l = mOf(c); return `<div class="box gd-r"><div><b>${esc(c.name)}</b> <span class="pill s-queue">${KIND[kindOf(c)]} ${shText(c.shift)}</span><div class="cw-w">${l.length ? l.map(m => lvChip(m.machine_no, lvOf(c.id, m.machine_no), `${m.machine_name || ''} · ${SKL[lvOf(c.id, m.machine_no)][0]}`)).join('') : '<span class="sub">ยังไม่ได้ประเมิน</span>'}</div></div>${edit(c)}</div>`; }).join('')}</div>` : '<div class="empty">ไม่พบรายชื่อ</div>')
+      : (ms.length ? `<div class="gd-rows">${ms.map(m => `<div class="box gd-r"><div><a href="?m=${encodeURIComponent(m.machine_no)}" class="folio" data-scan="${esc(m.machine_no)}">${esc(m.machine_no)}</a> ${esc(m.machine_name || '')}${crewLines(m.machine_no, cs) || '<div class="sub">ยังไม่ได้ประเมิน</div>'}</div>${canCrew() ? `<button class="btn ghost sm" data-cwm="${esc(m.machine_no)}">แก้ไข</button>` : ''}</div>`).join('')}</div>` : '<div class="empty">ไม่พบเครื่อง</div>')}
+    ${canCrew() && off.length ? `<h3 class="sec">ไม่แสดงในตาราง (${off.length})</h3><div class="gd-rows">${off.map(c => `<div class="box gd-r"><div>${esc(c.name)} <span class="sub">${KIND[kindOf(c)]}</span></div>${edit(c)}</div>`).join('')}</div>` : ''}`;
 }
-const skRow = (id, label, lv) => `<div class="sk"><span>${label}</span><select class="inp" data-sk="${esc(id)}" aria-label="ระดับ">${[['', 'ยังไม่ได้'], ['train', 'กำลังฝึก'], ['ok', 'ใช้ได้']].map(([v, l]) => `<option value="${v}" ${v === lv ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+const skRow = (id, label, lv) => `<div class="sk"><span>${label}</span><select class="inp" data-sk="${esc(id)}" aria-label="ระดับ"><option value="">ยังไม่ประเมิน</option>${[1, 2, 3, 4].map(n => `<option value="${n}" ${n === lv ? 'selected' : ''}>${n} ${SKL[n][0]}</option>`).join('')}</select></div>`;
 const skRead = key => [...$$('#modal [data-sk]')].filter(s => s.value).map(s => ({ [key]: key === 'c' ? +s.dataset.sk : s.dataset.sk, l: s.value }));
 const skFind = () => { $('#skQ').oninput = e => { const k = e.target.value.trim().toLowerCase(); $$('#modal .sk').forEach(r => { r.hidden = !!k && !r.querySelector('span').textContent.toLowerCase().includes(k); }); }; };
+const skHelp = open => `<details class="sk-h" ${open ? 'open' : ''}><summary>ความหมายของแต่ละระดับ</summary>${skLegend()}</details>`;
+const shOpts = (k, cur) => `<option value="">ไม่ระบุ</option>${[...new Set([...KSH[k], ...(cur ? [cur] : [])])].map(s => `<option value="${s}" ${s === cur ? 'selected' : ''}>กะ ${s}</option>`).join('')}`;
+// ประเมิน 1 ช่องในตาราง
+function rateForm(v) {
+  const i = v.indexOf('|'), c = D.crew.find(x => String(x.id) === v.slice(0, i)), no = v.slice(i + 1); if (!c) return; const s = skOf(c.id, no), n = lvOf(c.id, no);
+  modal(`<h2>${esc(c.name)}</h2><p class="sub">${KIND[kindOf(c)]} ${shText(c.shift)} · <b>${esc(no)}</b> ${esc(M(no).machine_name || '')}</p><div class="rate">${[1, 2, 3, 4].map(l => `<button type="button" class="${l === n ? 'on' : ''}" data-lv="${l}">${pie(l)}<span><b>${l} ${SKL[l][0]}</b><small>${SKL[l][1]}</small></span></button>`).join('')}</div>
+    ${s ? `<p class="sub">ประเมินล่าสุดโดย ${esc(nm(s.set_by))} · ${fd(s.set_at, false)}</p>` : ''}<div class="btns" style="margin-top:12px">${n ? '<button class="btn ghost" data-lv="0">ล้างผลประเมิน</button>' : ''}<button class="btn ghost" data-close>ยกเลิก</button></div>`);
+  $$('#modal [data-lv]').forEach(b => b.onclick = () => saveOps(b, sb.rpc('crew_rate', { p_crew: c.id, p_machine: no, p_lv: +b.dataset.lv }), 'บันทึกแล้ว'));
+}
+function crewShiftForm() {
+  modal(`<h2>จัดกะ</h2><input id="skQ" class="inp" type="search" placeholder="ค้นหาชื่อ" aria-label="ค้นหาชื่อ"><div class="gd-ms" style="max-height:60vh">${Object.keys(KIND).map(k => { const l = crewOn().filter(c => kindOf(c) === k).sort((a, b) => a.name.localeCompare(b.name, 'th')); return l.length ? `<p class="cr-h">${KIND[k]} (${l.length})</p>${l.map(c => `<div class="sk"><span>${esc(c.name)}</span><select class="inp" data-csh="${c.id}" aria-label="กะของ ${esc(c.name)}">${shOpts(k, c.shift)}</select></div>`).join('')}` : ''; }).join('')}</div>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="cwGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button></div>`, 'wide');
+  skFind(); $('#cwGo').onclick = e => { const p = [...$$('#modal [data-csh]')].map(x => ({ c: +x.dataset.csh, s: x.value })).filter(x => (D.crew.find(c => c.id === x.c)?.shift || '') !== x.s); if (!p.length) return closeModal(); saveOps(e.currentTarget, sb.rpc('crew_shifts_save', { p }), `จัดกะแล้ว ${p.length} คน`); };
+}
+function crewXls() {
+  const { ms, gs } = crewMx(); if (!ms.length || !gs.length) return toast('ไม่มีข้อมูลให้ส่งออก');
+  const rows = [['กลุ่ม', 'กะ', 'ชื่อ', ...ms.map(m => m.machine_no)], ['', '', '', ...ms.map(m => m.machine_name || '')], ...gs.flatMap(([k, s, l]) => [...l.map(c => [KIND[k], s || '', c.name, ...ms.map(m => lvOf(c.id, m.machine_no) || '')]), [KIND[k], s || '', 'จำนวนคนทำเองได้ (ระดับ 2+)', ...ms.map(m => l.filter(c => lvOf(c.id, m.machine_no) > 1).length)]])];
+  const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = [{ wch: 10 }, { wch: 5 }, { wch: 28 }, ...ms.map(() => ({ wch: 13 }))];
+  XLSX.utils.book_append_sheet(wb, ws, 'Skill matrix'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['ระดับ', 'ความหมาย', 'รายละเอียด'], ...SKL.slice(1).map((x, i) => [i + 1, ...x])]), 'ระดับ');
+  XLSX.writeFile(wb, 'CAPD-Skill-Matrix-' + todayStr() + '.xlsx');
+}
 function crewForm(id) {
-  const c = id ? D.crew.find(x => String(x.id) === String(id)) : { active: true, shift: S.cwS || '' }; if (!c) return;
-  const used = new Set(D.crew.filter(x => x.id !== c.id).map(x => x.email));
-  modal(`<h2>${id ? 'แก้ไข ' + esc(c.name) : 'เพิ่มรายชื่อ'}</h2><div class="form"><div class="field ${id ? '' : 'full'}"><label for="cwN">${id ? 'ชื่อ *' : 'ชื่อ * (หลายคนได้ บรรทัดละ 1 คน)'}</label>${id ? `<input id="cwN" class="inp" maxlength="80" value="${esc(c.name)}">` : '<textarea id="cwN" class="inp" rows="4"></textarea>'}</div>
-    <div class="field"><label for="cwSh">กะ</label><select id="cwSh" class="inp"><option value="">ไม่ระบุ</option>${SHIFTS.map(s => `<option value="${s}" ${s === c.shift ? 'selected' : ''}>กะ ${s}</option>`).join('')}</select></div>
-    ${id ? `<div class="field"><label for="cwE">บัญชีในระบบ (ถ้ามี)</label><select id="cwE" class="inp"><option value="">ไม่มีบัญชี</option>${D.profiles.filter(u => u.active !== false && !used.has(u.email) || u.email === c.email).map(u => `<option value="${esc(u.email)}" ${u.email === c.email ? 'selected' : ''}>${esc(u.full_name || u.email)}</option>`).join('')}</select></div><div class="field"><label><input type="checkbox" id="cwA" ${c.active ? 'checked' : ''}> ยังอยู่ในแผนก</label></div>` : ''}</div>
-    <p class="cr-h">เครื่องที่ใช้ได้${id ? '' : ' (ใช้กับทุกชื่อด้านบน แก้ทีละคนภายหลังได้)'}</p><input id="skQ" class="inp" type="search" placeholder="ค้นหาเครื่อง" aria-label="ค้นหาเครื่อง"><div class="gd-ms">${D.machines.filter(m => m.status !== 'Inactive' && !m.parent_machine || id && lvOf(c.id, m.machine_no)).map(m => skRow(m.machine_no, `<b>${esc(m.machine_no)}</b> ${esc(m.machine_name || '')}`, id ? lvOf(c.id, m.machine_no) : '')).join('')}</div>
-    <div class="btns" style="margin-top:12px"><button class="btn" id="cwGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button>${id ? '<button class="btn ghost bad-t" id="cwDel">ลบ</button>' : ''}</div>`, 'wide');
+  const c = id ? D.crew.find(x => String(x.id) === String(id)) : { active: true, kind: 'helper', shift: KSH.helper.includes(S.cwS) ? S.cwS : '' }; if (!c) return; const k = kindOf(c), staff = k === 'staff';
+  modal(`<h2>${id ? 'แก้ไข ' + esc(c.name) : 'เพิ่มผู้ช่วย'}</h2>${id ? '' : '<p class="sub">พนักงานไม่ต้องเพิ่มที่นี่ รายชื่อมาจาก "ผู้ใช้และสิทธิ์" เอง</p>'}<div class="form"><div class="field ${id ? '' : 'full'}">${staff ? `<span class="flabel">พนักงาน</span><b>${esc(c.name)}</b><span class="hint">แก้ชื่อได้ที่ผู้ใช้และสิทธิ์</span>` : `<label for="cwN">${id ? 'ชื่อ *' : 'ชื่อ * (หลายคนได้ บรรทัดละ 1 คน)'}</label>${id ? `<input id="cwN" class="inp" maxlength="80" value="${esc(c.name)}">` : '<textarea id="cwN" class="inp" rows="4"></textarea>'}`}</div>
+    <div class="field"><label for="cwSh">กะ</label><select id="cwSh" class="inp">${shOpts(k, c.shift)}</select></div>
+    ${id ? `<div class="field"><label><input type="checkbox" id="cwA" ${c.active ? 'checked' : ''}> แสดงในตาราง</label><span class="hint">เอาออกเมื่อย้ายแผนก หรือไม่ได้ใช้เครื่อง</span></div>` : ''}</div>
+    <p class="cr-h">ระดับทักษะของแต่ละเครื่อง${id ? '' : ' (ใช้กับทุกชื่อด้านบน แก้ทีละคนภายหลังได้)'}</p>${skHelp()}<input id="skQ" class="inp" type="search" placeholder="ค้นหาเครื่อง" aria-label="ค้นหาเครื่อง"><div class="gd-ms">${D.machines.filter(m => m.status !== 'Inactive' && !m.parent_machine || id && lvOf(c.id, m.machine_no)).map(m => skRow(m.machine_no, `<b>${esc(m.machine_no)}</b> ${esc(m.machine_name || '')}`, id ? lvOf(c.id, m.machine_no) : 0)).join('')}</div>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="cwGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button>${id && !staff ? '<button class="btn ghost bad-t" id="cwDel">ลบ</button>' : ''}</div>`, 'wide');
   skFind();
-  $('#cwGo').onclick = e => { const n = $('#cwN').value.split('\n').map(x => x.trim()).filter(Boolean); if (!n.length) return toast('ใส่ชื่อ'); if (new Set(n.map(x => x.toLowerCase())).size < n.length) return toast('มีชื่อซ้ำกันในรายการ');
-    saveOps(e.currentTarget, sb.rpc('crew_save', { p: { ...(id ? { id: c.id, name: n[0], email: $('#cwE').value, active: $('#cwA').checked } : { names: n }), shift: $('#cwSh').value, skills: skRead('m') } }), 'บันทึกแล้ว'); };
+  $('#cwGo').onclick = e => { const n = staff ? [c.name] : $('#cwN').value.split('\n').map(x => x.trim()).filter(Boolean); if (!n.length) return toast('ใส่ชื่อ'); if (new Set(n.map(x => x.toLowerCase())).size < n.length) return toast('มีชื่อซ้ำกันในรายการ');
+    if (!id) S.cwG = 'helper';
+    saveOps(e.currentTarget, sb.rpc('crew_save', { p: { ...(id ? { id: c.id, name: n[0], active: $('#cwA').checked } : { names: n }), shift: $('#cwSh').value, skills: skRead('m') } }), 'บันทึกแล้ว'); };
   $('#cwDel') && ($('#cwDel').onclick = e => { const b = e.currentTarget; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'ยืนยันลบ?'; return; } saveOps(b, sb.rpc('crew_delete', { p_id: c.id }), 'ลบแล้ว'); });
 }
 function crewMachineForm(no) {
-  modal(`<h2>ใครใช้ ${esc(no)} ได้</h2><p class="sub">${esc(M(no).machine_name || '')}</p><input id="skQ" class="inp" type="search" placeholder="ค้นหาชื่อ หรือ กะ A" aria-label="ค้นหาชื่อ"><div class="gd-ms" style="max-height:50vh">${byShift(crewOn()).flatMap(([s, l]) => l.map(c => skRow(c.id, `<b>${esc(c.name)}</b> ${s ? 'กะ ' + s : ''}`, lvOf(c.id, no)))).join('')}</div>
+  modal(`<h2>ใครใช้ ${esc(no)} ได้</h2><p class="sub">${esc(M(no).machine_name || '')}</p>${skHelp()}<input id="skQ" class="inp" type="search" placeholder="ค้นหาชื่อ หรือ กะ A" aria-label="ค้นหาชื่อ"><div class="gd-ms" style="max-height:50vh">${byShift(crewOn()).flatMap(([k, s, l]) => l.map(c => skRow(c.id, `<b>${esc(c.name)}</b> ${KIND[k]} ${shText(s)}`, lvOf(c.id, no)))).join('')}</div>
     <div class="btns" style="margin-top:12px"><button class="btn" id="cwGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button></div>`, 'wide');
   skFind(); $('#cwGo').onclick = e => saveOps(e.currentTarget, sb.rpc('crew_machine_save', { p_machine: no, p_skills: skRead('c') }), 'บันทึกแล้ว');
 }
@@ -2807,7 +2859,9 @@ function budgetForm(y) {
   $('#bgGo').onclick = e => { const rows = Object.keys(BKIND).filter(k => $('#bg-' + k).value !== '').map(k => ({ id: y + '-' + k, year: y, kind: k, amount: Number($('#bg-' + k).value) })); if (!rows.length) return toast('ใส่งบอย่างน้อย 1 ช่อง'); if (rows.some(r => !(r.amount >= 0))) return toast('งบต้องไม่ติดลบ'); saveOps(e.currentTarget, sb.from('budgets').upsert(rows), 'บันทึกงบแล้ว'); };
 }
 function bindOps() {
-  $$('[data-cwt]').forEach(b => b.onclick = () => { S.cwT = b.dataset.cwt; render(); }); $$('[data-cws]').forEach(b => b.onclick = () => { S.cwS = b.dataset.cws; render(); });
+  $$('[data-cwt]').forEach(b => b.onclick = () => { S.cwT = b.dataset.cwt; render(); }); $$('[data-cwg]').forEach(b => b.onclick = () => { S.cwG = b.dataset.cwg; if (S.cwG && !KSH[S.cwG].includes(S.cwS)) S.cwS = ''; render(); });
+  $$('[data-rate]').forEach(b => b.onclick = () => rateForm(b.dataset.rate)); $('#cwShift') && ($('#cwShift').onclick = crewShiftForm); $('#cwXls') && ($('#cwXls').onclick = crewXls); $('#cwY') && ($('#cwY').onchange = e => { S.cwY = e.target.value; render(); });
+  if ($('#mxW')) { $('#mxW').scrollTo(S.mxX || 0, S.mxT || 0); $('#mxW').onscroll = e => { S.mxX = e.target.scrollLeft; S.mxT = e.target.scrollTop; }; } $$('[data-cws]').forEach(b => b.onclick = () => { S.cwS = b.dataset.cws; render(); });
   $$('[data-cwp]').forEach(b => b.onclick = () => crewForm(b.dataset.cwp)); $$('[data-cwm]').forEach(b => b.onclick = () => crewMachineForm(b.dataset.cwm));
   $('#cwQ') && ($('#cwQ').oninput = e => { S.cwQ = e.target.value; clearTimeout(S.cwX); S.cwX = setTimeout(() => { render(); const i = $('#cwQ'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); });
   const on = (sel, fn) => $$(sel).forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); fn(b); });
