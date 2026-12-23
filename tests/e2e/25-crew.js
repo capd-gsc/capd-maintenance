@@ -1,4 +1,4 @@
-// 25-crew.js — ใครใช้เครื่องไหนได้: รายชื่อแยกกะ · ใช้ได้ / กำลังฝึก · สิทธิ์ — run through tests/run-all.js
+// 25-crew.js — ทักษะทีมงาน: รายชื่อแยกกะ · ใช้ได้ / กำลังฝึก · สิทธิ์ — run through tests/run-all.js
 const {chromium}=require('playwright');const fs=require('fs');const {Client}=require('pg');const env=require('../lib/env.js');
 (async()=>{const q=await require('../lib/bridge.js')();const db=new Client(env.pg);await db.connect();
 const row=async(s,a)=>(await db.query(s,a)).rows;const one=async(s,a)=>(await row(s,a))[0];

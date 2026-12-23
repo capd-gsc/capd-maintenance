@@ -403,14 +403,14 @@ const NAV_ICON = { crew: 'approve', booking: 'cal', shift: 'list', vscore: 'appr
 // เมนูหลัก 5 หมวด (แถบบนคอม · แถบล่างมือถือ) · item: [view, ชื่อ, คำอธิบาย, ตัวเลข, แท็บ 'group:key']
 const apprCount = () => D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
 function cats() {
-  if (isOp()) return [['op', 'ตรวจเครื่อง', [['home', 'หน้าหลัก', 'เครื่องที่ต้องตรวจวันนี้'], ...(D.hasMap ? [['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจ']] : []), ...(D.hasOps ? [['booking', 'จองเครื่อง', 'ดูคิวและจอง'], ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length]] : []), ...(D.hasCrew ? [['crew', 'ใครใช้เครื่องไหนได้', 'แยกตามกะ A B C D']] : [])]]];
+  if (isOp()) return [['op', 'ตรวจเครื่อง', [['home', 'หน้าหลัก', 'เครื่องที่ต้องตรวจวันนี้'], ...(D.hasMap ? [['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจ']] : []), ...(D.hasOps ? [['booking', 'จองเครื่อง', 'ดูคิวและจอง'], ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length]] : []), ...(D.hasCrew ? [['crew', 'ทักษะทีมงาน', 'Skill Matrix · ใครใช้เครื่องไหนได้']] : [])]]];
   const ck = D.hasChecklist;
   return [
     ['over', 'ภาพรวม', [['dash', 'ภาพรวม', 'สถานะเครื่อง · งานซ่อม · PM / CAL']]],
     ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, D.hasOps ? ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length] : null, ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
     ['plan', 'แผนบำรุงรักษา', [['cal', 'แผน PM / CAL', 'ปฏิทิน · พิมพ์ Tag · แผนรายปี', myReminders().length], ck ? ['checks', 'ตรวจเครื่องประจำวัน', 'Checklist ก่อนใช้งาน', isFD() ? ckNgToday() : 0, 'ck:today'] : null, D.hasMap ? ['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจวันนี้'] : null, D.hasOps ? ['booking', 'จองเครื่อง', 'คิวใช้เครื่อง'] : null]],
     ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], D.hasParts ? ['vendors', 'Vendor', 'ผู้ขาย · ผู้รับเหมา'] : null, D.hasOps ? ['vscore', 'ประเมินผู้ซ่อม', 'คะแนน · ตรงเวลา · เสียซ้ำ', toReview().filter(q => q.reporter === S.me.email).length] : null, D.hasOps ? ['contracts', 'ประกัน / สัญญา', 'วันหมดอายุ · ครอบคลุมอะไร', canPlan() ? contractSoon().length : 0] : null]],
-    ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, D.hasCrew ? ['crew', 'ใครใช้เครื่องไหนได้', 'แยกตามกะ A B C D'] : null, D.hasGuides ? ['guides', 'คู่มือแก้เอง', 'อาการ · วิธีแก้เบื้องต้น', canGuide() ? D.guides.filter(g => g.status === 'draft').length : 0] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
+    ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, D.hasCrew ? ['crew', 'ทักษะทีมงาน', 'Skill Matrix · ใครใช้เครื่องไหนได้'] : null, D.hasGuides ? ['guides', 'คู่มือแก้เอง', 'อาการ · วิธีแก้เบื้องต้น', canGuide() ? D.guides.filter(g => g.status === 'draft').length : 0] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
     ['report', 'รายงาน', [['report', 'รายงานและสรุป', 'MTTR · Downtime · ค่าซ่อม · Export'], ['repeat', 'เครื่องเสียซ้ำ', 'เสียบ่อย · MTBF', repeatList().length], D.hasOps ? ['budget', 'งบประมาณ', 'PM · CAL · ซ่อม รายปี'] : null]]
   ].map(([k, l, it]) => [k, l, it.filter(Boolean)]);
 }
@@ -423,7 +423,7 @@ function curCat() {
 }
 const catBadge = c => c[2].reduce((a, it) => a + (it[3] || 0), 0);
 const navAttr = it => `data-nav="${it[0]}"${it[4] ? ` data-navtab="${it[4]}"` : ''}`;
-const CRUMBS = { crew: 'ใครใช้เครื่องไหนได้', booking: 'จองเครื่อง', shift: 'ส่งต่อกะ', vscore: 'ประเมินผู้ซ่อม', contracts: 'ประกัน / สัญญา', repeat: 'เครื่องเสียซ้ำ', budget: 'งบประมาณ', guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
+const CRUMBS = { crew: 'ทักษะทีมงาน', booking: 'จองเครื่อง', shift: 'ส่งต่อกะ', vscore: 'ประเมินผู้ซ่อม', contracts: 'ประกัน / สัญญา', repeat: 'เครื่องเสียซ้ำ', budget: 'งบประมาณ', guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
 const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (['scan', 'vendors'].includes(S.view) && k === 'machine');
 function render() {
   if (!S.me) return renderLogin();
@@ -2655,7 +2655,7 @@ function opsHome() {
   return (n.length ? `<section class="box"><h3>กะก่อนฝากไว้ (${n.length})</h3><div class="gd-rows">${n.slice(0, 3).map(shiftRow).join('')}</div>${n.length > 3 ? '<button class="btn ghost sm" data-nav="shift" style="margin-top:8px">ดูทั้งหมด</button>' : ''}</section>` : '') + (b.length ? `<section class="box"><h3>เครื่องที่ฉันจองไว้</h3><div class="gd-rows">${b.map(x => bookRow(x, 1)).join('')}</div></section>` : '');
 }
 
-/* ---------- ใครใช้เครื่องไหนได้ ---------- */
+/* ---------- ทักษะทีมงาน (Skill Matrix) ---------- */
 const canCrew = () => is('foreman_day', 'foreman_shift', 'admin');
 const crewOn = () => (D.crew || []).filter(c => c.active);
 // Skill matrix 4 ระดับ
@@ -2691,7 +2691,7 @@ function crewCard(m) {
   const any = crewOn().some(c => lvOf(c.id, m.machine_no)), me = crewOn().find(c => c.email === S.me.email), lv = me ? lvOf(me.id, m.machine_no) : 0;
   if (!any && !canCrew()) return '';
   return `<section class="box" id="mCrew" style="margin-bottom:14px"><div class="h-row" style="margin:0 0 8px"><h3 style="margin:0">ผู้ที่ใช้เครื่องนี้ได้</h3><span class="sp"></span>${canCrew() && crewOn().length ? `<button class="btn ghost sm" data-cwm="${esc(m.machine_no)}">แก้ไข</button>` : ''}</div>
-    ${any && me && lv < 2 ? `<div class="gd-warn">${lv ? 'คุณอยู่ระดับ 1 ใช้เครื่องนี้ได้เมื่อมีผู้แนะนำอยู่ด้วย' : 'ยังไม่มีผลประเมินของคุณในเครื่องนี้ ถามหัวหน้างานก่อนใช้'}</div>` : ''}${any ? crewLines(m.machine_no, crewOn()) + '<p class="sub" style="margin:8px 0 0">ตัวเลข = ระดับทักษะ 1–4 · ระดับ 2 ขึ้นไปทำเองได้</p>' : `<p class="sub">ยังไม่ได้ประเมิน${crewOn().length ? '' : ' · เพิ่มรายชื่อที่เมนู "ใครใช้เครื่องไหนได้"'}</p>`}</section>`;
+    ${any && me && lv < 2 ? `<div class="gd-warn">${lv ? 'คุณอยู่ระดับ 1 ใช้เครื่องนี้ได้เมื่อมีผู้แนะนำอยู่ด้วย' : 'ยังไม่มีผลประเมินของคุณในเครื่องนี้ ถามหัวหน้างานก่อนใช้'}</div>` : ''}${any ? crewLines(m.machine_no, crewOn()) + '<p class="sub" style="margin:8px 0 0">ตัวเลข = ระดับทักษะ 1–4 · ระดับ 2 ขึ้นไปทำเองได้</p>' : `<p class="sub">ยังไม่ได้ประเมิน${crewOn().length ? '' : ' · เพิ่มรายชื่อที่เมนู "ทักษะทีมงาน"'}</p>`}</section>`;
 }
 // คนและเครื่องตามตัวกรองที่เลือก (ใช้ร่วมกันทั้งตารางและไฟล์ Excel)
 function crewPick() {
@@ -2716,7 +2716,7 @@ function crewPage() {
   const ms = all.filter(m => mt(m) || cs.some(c => lvOf(c.id, m.machine_no) && hit(c.name))), ps = byShift(cs.filter(c => hit(c.name) || mOf(c).some(mt))).flatMap(x => x[2]), off = (D.crew || []).filter(c => !c.active), nosh = crewOn().filter(c => !c.shift && kindOf(c) === 'staff').length;
   const edit = c => canCrew() ? `<button class="btn ghost sm" data-cwp="${c.id}">แก้ไข</button>` : '', chip = (at, v, on, l) => `<button class="chip ${on ? 'on' : ''}" data-${at}="${esc(v)}">${esc(l)}</button>`;
   const types = [...new Set(skItems().map(m => m.machine_type).filter(Boolean))];
-  return `<div class="h-row"><h1>ใครใช้เครื่องไหนได้</h1><span class="sub">พนักงาน ${crewOn().filter(c => kindOf(c) === 'staff').length} คน · ผู้ช่วย ${crewOn().filter(c => kindOf(c) === 'helper').length} คน</span><span class="sp"></span><button class="btn ghost" id="cwXls">Excel</button>${canCrew() && D.hasTasks ? '<button class="btn ghost" id="cwSet">เลือกเครื่องและงาน</button>' : ''}${canCrew() ? '<button class="btn ghost" id="cwShift">จัดกะ</button><button class="btn" data-cwp="">+ เพิ่มผู้ช่วย</button>' : ''}</div>
+  return `<div class="h-row"><h1>ทักษะทีมงาน (Skill Matrix)</h1><span class="sub">พนักงาน ${crewOn().filter(c => kindOf(c) === 'staff').length} คน · ผู้ช่วย ${crewOn().filter(c => kindOf(c) === 'helper').length} คน</span><span class="sp"></span><button class="btn ghost" id="cwXls">Excel</button>${canCrew() && D.hasTasks ? '<button class="btn ghost" id="cwSet">เลือกเครื่องและงาน</button>' : ''}${canCrew() ? '<button class="btn ghost" id="cwShift">จัดกะ</button><button class="btn" data-cwp="">+ เพิ่มผู้ช่วย</button>' : ''}</div>
     ${canCrew() && nosh ? `<div class="gd-warn">พนักงาน ${nosh} คนยังไม่ระบุกะ กด "จัดกะ" เพื่อเลือกครั้งเดียวทุกคน</div>` : ''}
     <div class="fbar cw-f">${chip('cwt', 'mx', tab === 'mx', 'Skill matrix')}${chip('cwt', 'sum', tab === 'sum', 'สรุป')}${chip('cwt', 'mach', tab === 'mach', 'ดูตามเครื่อง')}${chip('cwt', 'man', tab === 'man', 'ดูตามคน')}<div class="sp"></div>${tab === 'sum' ? '' : `<input id="cwQ" class="search" type="search" placeholder="ค้นหาชื่อ / เครื่อง" aria-label="ค้นหาชื่อหรือเครื่อง" value="${esc(S.cwQ || '')}">`}</div>
     <div class="fbar cw-f">${chip('cwg', 'staff', g === 'staff', 'พนักงาน')}${chip('cwg', 'helper', g === 'helper', 'ผู้ช่วย')}${chip('cwg', '', !g, 'ทั้งหมด')}<span class="sub">|</span>${chip('cws', '', !sh, 'ทุกกะ')}${shs.map(s => chip('cws', s, sh === s, 'กะ ' + s)).join('')}${types.length > 1 ? `<span class="sub">|</span><select id="cwY" class="inp" aria-label="ประเภทเครื่อง"><option value="">ทุกประเภทเครื่อง</option>${types.map(t => `<option ${t === ty ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}</div>
