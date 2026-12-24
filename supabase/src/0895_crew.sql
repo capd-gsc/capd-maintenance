@@ -50,6 +50,11 @@ create table if not exists public.crew_tasks (
   active     boolean not null default true,
   created_at timestamptz not null default now()
 );
+-- ใช้ประเมินกลุ่มไหน: พนักงาน (staff) / ผู้ช่วย (helper) · เครื่องที่ไม่มีแถวใน crew_skip = ใช้ทั้งสองกลุ่ม · ไม่ใช้ทั้งคู่ = ซ่อน
+alter table public.crew_skip add column if not exists staff boolean not null default false;
+alter table public.crew_skip add column if not exists helper boolean not null default false;
+alter table public.crew_tasks add column if not exists staff boolean not null default true;
+alter table public.crew_tasks add column if not exists helper boolean not null default true;
 create unique index if not exists crew_tasks_name on public.crew_tasks(lower(btrim(name)));
 create table if not exists public.crew_task_skills (
   crew_id bigint not null references public.crew(id) on delete cascade,
@@ -173,20 +178,29 @@ begin
   if exists (select 1 from jsonb_array_elements(p) x join public.crew c on c.id = (x->>'c')::bigint where not public.crew_shift_ok(c.kind, nullif(x->>'s', ''))) then raise exception 'ผู้ช่วยมีเฉพาะกะ A และ B'; end if;
   update public.crew c set shift = nullif(x->>'s', '') from jsonb_array_elements(p) x where c.id = (x->>'c')::bigint;
 end $$;
--- เลือกเครื่องที่ไม่ต้องประเมิน และงานอื่น {skip: [เลขเครื่อง], tasks: [{id, name, active}]}
+-- เลือกว่าเครื่องและงานอื่นใช้ประเมินกลุ่มไหน {who: [{m, staff, helper}], tasks: [{id, name, staff, helper}]}
+-- (หน้าเว็บรุ่นก่อนส่ง skip: [เลขเครื่อง] และ tasks.active)
 create or replace function public.crew_setup_save(p jsonb) returns void
 language plpgsql security definer set search_path = public as $$
-declare x jsonb; nm text;
+declare x jsonb; nm text; st boolean; he boolean;
 begin
   if not public.can_crew() then raise exception 'เฉพาะ Foreman และผู้ดูแลระบบ'; end if;
-  delete from public.crew_skip where not coalesce(p->'skip', '[]') ? machine_no;
-  insert into public.crew_skip(machine_no) select m.machine_no from public.machines m where coalesce(p->'skip', '[]') ? m.machine_no on conflict do nothing;
+  if p->'who' is not null then
+    delete from public.crew_skip k using jsonb_array_elements(p->'who') e where k.machine_no = e->>'m' and (e->>'staff')::boolean and (e->>'helper')::boolean;
+    insert into public.crew_skip(machine_no, staff, helper) select m.machine_no, (e->>'staff')::boolean, (e->>'helper')::boolean from jsonb_array_elements(p->'who') e join public.machines m on m.machine_no = e->>'m' where not ((e->>'staff')::boolean and (e->>'helper')::boolean)
+      on conflict (machine_no) do update set staff = excluded.staff, helper = excluded.helper;
+  elsif p->'skip' is not null then
+    delete from public.crew_skip where not p->'skip' ? machine_no;
+    insert into public.crew_skip(machine_no) select m.machine_no from public.machines m where p->'skip' ? m.machine_no on conflict (machine_no) do update set staff = false, helper = false;
+  end if;
   for x in select e from jsonb_array_elements(coalesce(p->'tasks', '[]')) e loop
     nm := btrim(coalesce(x->>'name', ''));
     if nm = '' or length(nm) > 80 then raise exception 'ชื่องานต้องมี 1–80 ตัวอักษร'; end if;
     if exists (select 1 from public.crew_tasks where lower(btrim(name)) = lower(nm) and id is distinct from (x->>'id')::bigint) then raise exception 'มีงานชื่อ % อยู่แล้ว', nm; end if;
-    if x->>'id' is null then insert into public.crew_tasks(name) values (nm);
-    else update public.crew_tasks set name = nm, active = coalesce((x->>'active')::boolean, true) where id = (x->>'id')::bigint; end if;
+    st := coalesce((x->>'staff')::boolean, true); he := coalesce((x->>'helper')::boolean, true);
+    if x->>'id' is null then insert into public.crew_tasks(name, staff, helper, active) values (nm, st, he, st or he);
+    elsif x->'staff' is null then update public.crew_tasks set name = nm, active = coalesce((x->>'active')::boolean, true) where id = (x->>'id')::bigint;
+    else update public.crew_tasks set name = nm, staff = st, helper = he, active = st or he where id = (x->>'id')::bigint; end if;
   end loop;
 end $$;
 create or replace function public.crew_task_delete(p_id bigint) returns void

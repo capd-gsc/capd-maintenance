@@ -1205,3 +1205,11 @@ details.more .mi.bad-t{color:var(--bad)}
 .sm-t td{vertical-align:top}.sm-t .n{text-align:center;font-variant-numeric:tabular-nums}.sm-t td.n{font-weight:600}.sm-t td.z{background:var(--bad-bg);color:var(--bad)}.sm-t td.o{background:var(--warn-bg);color:var(--warn)}
 .tk{display:flex;align-items:center;gap:10px;margin-bottom:8px}.tk .inp{flex:1;min-width:0}.tk input[type=checkbox],.sk input[type=checkbox]{width:20px;height:20px;flex:none}
 @media (max-width:760px){.sm-bars>div{grid-template-columns:88px minmax(0,1fr) 92px;gap:8px}}
+/* หัวข้อประเมินแยกพนักงาน / ผู้ช่วย */
+.mx td.na,.sm-t td.na{background:repeating-linear-gradient(135deg,var(--panel-2) 0 6px,var(--line) 6px 7px)}
+.wh,.wh-h b{flex:none;width:72px;display:grid;place-items:center;text-align:center}.wh{min-height:44px;cursor:pointer}
+.wh input,.tk-for input{width:20px;height:20px}.wh-h{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted);padding:4px 0}.wh-h span{flex:1;min-width:0}
+.wh-all{font-weight:600;color:var(--ink)}.wh-h:not(.wh-all)+.wh-all,.wh-h{padding-right:15px}.wh-h+.tk{margin-top:0}.tk{padding-right:15px;margin-bottom:4px}
+.tk-for{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:8px 0 4px}.tk-for label{display:flex;align-items:center;gap:8px;min-height:40px}
+.gd-ms>.sk[data-sks]{padding:0}
+@media (max-width:760px){.wh,.wh-h b{width:58px}.tk{flex-wrap:wrap}.tk .inp{order:-1;flex:1 0 100%}.tk .btn{margin-right:auto}}
