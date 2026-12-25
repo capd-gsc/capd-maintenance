@@ -64,29 +64,43 @@ const MMETHOD = [['nego', 'วิธีต่อรองราคา', '(อ้
 const MSPECIAL = ['เป็นงานเฉพาะต้องการความรู้ความชำนาญพิเศษจากผู้จำหน่ายหรือผู้ให้บริการนั้นๆ', 'เป็นผู้ผลิตแต่เพียงผู้เดียว', 'ซื้อผ่านตัวแทนจำหน่ายที่ได้รับการแต่งตั้ง', 'เป็นตลาดของผู้ขายหรือผู้ให้บริการเนื่องจากมีผู้ผลิตน้อยราย', 'เป็นวัสดุที่ต้องจัดหาจากหน่วยราชการ หรือ องค์กรของรัฐ/รัฐวิสาหกิจ', 'เป็นการจัดหาจากบริษัทในเครือ / ร่วมทุน', 'เหตุผลอื่นๆ'];
 
 const LOGO = '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="3" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M9 21l5-5 3 3 6-8" fill="none" stroke="#f39a1e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="11" r="2.3" fill="#f39a1e"/></svg>';
+// ไอคอนเมนู: Phosphor Icons (fill) · MIT License · Copyright (c) 2020-2024 Phosphor Icons · https://phosphoricons.com
+const IC_PATH = {
+  dash: 'M120,56v48a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40h48A16,16,0,0,1,120,56Zm80-16H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm-96,96H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm96,0H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Z',
+  house: 'M224,120v96a8,8,0,0,1-8,8H160a8,8,0,0,1-8-8V164a4,4,0,0,0-4-4H108a4,4,0,0,0-4,4v52a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V120a16,16,0,0,1,4.69-11.31l80-80a16,16,0,0,1,22.62,0l80,80A16,16,0,0,1,224,120Z',
+  home: 'M200,32H163.74a47.92,47.92,0,0,0-71.48,0H56A16,16,0,0,0,40,48V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm-72,0a32,32,0,0,1,32,32H96A32,32,0,0,1,128,32Zm32,128H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Zm0-32H96a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16Z',
+  new: 'M232,96a72,72,0,0,1-100.94,66L79,222.22c-.12.14-.26.29-.39.42a32,32,0,0,1-45.26-45.26c.14-.13.28-.27.43-.39L94,124.94a72.07,72.07,0,0,1,83.54-98.78,8,8,0,0,1,3.93,13.19L144,80l5.66,26.35L176,112l40.65-37.52a8,8,0,0,1,13.19,3.93A72.6,72.6,0,0,1,232,96Z',
+  shift: 'M224,48V152a16,16,0,0,1-16,16H112v16a8,8,0,0,1-13.66,5.66l-24-24a8,8,0,0,1,0-11.32l24-24A8,8,0,0,1,112,136v16h96V48H96v8a8,8,0,0,1-16,0V48A16,16,0,0,1,96,32H208A16,16,0,0,1,224,48ZM168,192a8,8,0,0,0-8,8v8H48V104h96v16a8,8,0,0,0,13.66,5.66l24-24a8,8,0,0,0,0-11.32l-24-24A8,8,0,0,0,144,72V88H48a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16H160a16,16,0,0,0,16-16v-8A8,8,0,0,0,168,192Z',
+  approve: 'M225.86,102.82c-3.77-3.94-7.67-8-9.14-11.57-1.36-3.27-1.44-8.69-1.52-13.94-.15-9.76-.31-20.82-8-28.51s-18.75-7.85-28.51-8c-5.25-.08-10.67-.16-13.94-1.52-3.56-1.47-7.63-5.37-11.57-9.14C146.28,23.51,138.44,16,128,16s-18.27,7.51-25.18,14.14c-3.94,3.77-8,7.67-11.57,9.14C88,40.64,82.56,40.72,77.31,40.8c-9.76.15-20.82.31-28.51,8S41,67.55,40.8,77.31c-.08,5.25-.16,10.67-1.52,13.94-1.47,3.56-5.37,7.63-9.14,11.57C23.51,109.72,16,117.56,16,128s7.51,18.27,14.14,25.18c3.77,3.94,7.67,8,9.14,11.57,1.36,3.27,1.44,8.69,1.52,13.94.15,9.76.31,20.82,8,28.51s18.75,7.85,28.51,8c5.25.08,10.67.16,13.94,1.52,3.56,1.47,7.63,5.37,11.57,9.14C109.72,232.49,117.56,240,128,240s18.27-7.51,25.18-14.14c3.94-3.77,8-7.67,11.57-9.14,3.27-1.36,8.69-1.44,13.94-1.52,9.76-.15,20.82-.31,28.51-8s7.85-18.75,8-28.51c.08-5.25.16-10.67,1.52-13.94,1.47-3.56,5.37-7.63,9.14-11.57C232.49,146.28,240,138.44,240,128S232.49,109.73,225.86,102.82Zm-52.2,6.84-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z',
+  list: 'M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM68,188a12,12,0,1,1,12-12A12,12,0,0,1,68,188Zm0-48a12,12,0,1,1,12-12A12,12,0,0,1,68,140Zm0-48A12,12,0,1,1,80,80,12,12,0,0,1,68,92Zm124,92H104a8,8,0,0,1,0-16h88a8,8,0,0,1,0,16Zm0-48H104a8,8,0,0,1,0-16h88a8,8,0,0,1,0,16Zm0-48H104a8,8,0,0,1,0-16h88a8,8,0,0,1,0,16Z',
+  cal: 'M208,32H184V24a8,8,0,0,0-16,0v8H88V24a8,8,0,0,0-16,0v8H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM169.66,133.66l-48,48a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L116,164.69l42.34-42.35a8,8,0,0,1,11.32,11.32ZM48,80V48H72v8a8,8,0,0,0,16,0V48h80v8a8,8,0,0,0,16,0V48h24V80Z',
+  checks: 'M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM117.66,149.66l-32,32a8,8,0,0,1-11.32,0l-16-16a8,8,0,0,1,11.32-11.32L80,164.69l26.34-26.35a8,8,0,0,1,11.32,11.32Zm0-64-32,32a8,8,0,0,1-11.32,0l-16-16A8,8,0,0,1,69.66,90.34L80,100.69l26.34-26.35a8,8,0,0,1,11.32,11.32ZM192,168H144a8,8,0,0,1,0-16h48a8,8,0,0,1,0,16Zm0-64H144a8,8,0,0,1,0-16h48a8,8,0,0,1,0,16Z',
+  forms: 'M224,128v80a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32h80a8,8,0,0,1,0,16H48V208H208V128a8,8,0,0,1,16,0Zm5.66-58.34-96,96A8,8,0,0,1,128,168H96a8,8,0,0,1-8-8V128a8,8,0,0,1,2.34-5.66l96-96a8,8,0,0,1,11.32,0l32,32A8,8,0,0,1,229.66,69.66Zm-17-5.66L192,43.31,179.31,56,200,76.69Z',
+  map: 'M228.92,49.69a8,8,0,0,0-6.86-1.45L160.93,63.52,99.58,32.84a8,8,0,0,0-5.52-.6l-64,16A8,8,0,0,0,24,56V200a8,8,0,0,0,9.94,7.76l61.13-15.28,61.35,30.68A8.15,8.15,0,0,0,160,224a8,8,0,0,0,1.94-.24l64-16A8,8,0,0,0,232,200V56A8,8,0,0,0,228.92,49.69ZM96,176a8,8,0,0,0-1.94.24L40,189.75V62.25L95.07,48.48l.93.46Zm120,17.75-55.07,13.77-.93-.46V80a8,8,0,0,0,1.94-.23L216,66.25Z',
+  booking: 'M208,32H184V24a8,8,0,0,0-16,0v8H88V24a8,8,0,0,0-16,0v8H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM152,160H136v16a8,8,0,0,1-16,0V160H104a8,8,0,0,1,0-16h16V128a8,8,0,0,1,16,0v16h16a8,8,0,0,1,0,16ZM48,80V48H72v8a8,8,0,0,0,16,0V48h80v8a8,8,0,0,0,16,0V48h24V80Z',
+  parts: 'M223.68,66.15,135.68,18a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,32l80.35,44L178.57,92.29l-80.35-44Zm0,88L47.65,76,81.56,57.43l80.35,44Zm88,55.85h0l-80,43.79V133.83l32-17.51V152a8,8,0,0,0,16,0V107.56l32-17.51v85.76Z',
+  vendors: 'M231.69,93.81,217.35,43.6A16.07,16.07,0,0,0,202,32H54A16.07,16.07,0,0,0,38.65,43.6L24.31,93.81A7.94,7.94,0,0,0,24,96v16a40,40,0,0,0,16,32v72a8,8,0,0,0,8,8H208a8,8,0,0,0,8-8V144a40,40,0,0,0,16-32V96A7.94,7.94,0,0,0,231.69,93.81ZM88,112a24,24,0,0,1-35.12,21.26,7.88,7.88,0,0,0-1.82-1.06A24,24,0,0,1,40,112v-8H88Zm64,0a24,24,0,0,1-48,0v-8h48Zm64,0a24,24,0,0,1-11.07,20.2,8.08,8.08,0,0,0-1.8,1.05A24,24,0,0,1,168,112v-8h48Z',
+  vscore: 'M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z',
+  contracts: 'M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm-34.32,69.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z',
+  machine: 'M256,120v48a16,16,0,0,1-16,16H227.31L192,219.31A15.86,15.86,0,0,1,180.69,224H103.31A15.86,15.86,0,0,1,92,219.31L52.69,180A15.86,15.86,0,0,1,48,168.69V148H24v24a8,8,0,0,1-16,0V108a8,8,0,0,1,16,0v24H48V80A16,16,0,0,1,64,64h60V40H100a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16H140V64h40.69A15.86,15.86,0,0,1,192,68.69L227.31,104H240A16,16,0,0,1,256,120Z',
+  crew: 'M64.12,147.8a4,4,0,0,1-4,4.2H16a8,8,0,0,1-7.8-6.17,8.35,8.35,0,0,1,1.62-6.93A67.79,67.79,0,0,1,37,117.51a40,40,0,1,1,66.46-35.8,3.94,3.94,0,0,1-2.27,4.18A64.08,64.08,0,0,0,64,144C64,145.28,64,146.54,64.12,147.8Zm182-8.91A67.76,67.76,0,0,0,219,117.51a40,40,0,1,0-66.46-35.8,3.94,3.94,0,0,0,2.27,4.18A64.08,64.08,0,0,1,192,144c0,1.28,0,2.54-.12,3.8a4,4,0,0,0,4,4.2H240a8,8,0,0,0,7.8-6.17A8.33,8.33,0,0,0,246.17,138.89Zm-89,43.18a48,48,0,1,0-58.37,0A72.13,72.13,0,0,0,65.07,212,8,8,0,0,0,72,224H184a8,8,0,0,0,6.93-12A72.15,72.15,0,0,0,157.19,182.07Z',
+  guides: 'M176,232a8,8,0,0,1-8,8H88a8,8,0,0,1,0-16h80A8,8,0,0,1,176,232Zm40-128a87.55,87.55,0,0,1-33.64,69.21A16.24,16.24,0,0,0,176,186v6a16,16,0,0,1-16,16H96a16,16,0,0,1-16-16v-6a16,16,0,0,0-6.23-12.66A87.59,87.59,0,0,1,40,104.49C39.74,56.83,78.26,17.14,125.88,16A88,88,0,0,1,216,104Zm-32.11-9.34a57.6,57.6,0,0,0-46.56-46.55,8,8,0,0,0-2.66,15.78c16.57,2.79,30.63,16.85,33.44,33.45A8,8,0,0,0,176,104a9,9,0,0,0,1.35-.11A8,8,0,0,0,183.89,94.66Z',
+  docs: 'M245,110.64A16,16,0,0,0,232,104H216V88a16,16,0,0,0-16-16H130.67L102.94,51.2a16.14,16.14,0,0,0-9.6-3.2H40A16,16,0,0,0,24,64V208h0a8,8,0,0,0,8,8H211.1a8,8,0,0,0,7.59-5.47l28.49-85.47A16.05,16.05,0,0,0,245,110.64ZM93.34,64,123.2,86.4A8,8,0,0,0,128,88h72v16H69.77a16,16,0,0,0-15.18,10.94L40,158.7V64Z',
+  admin: 'M198.13,194.85A8,8,0,0,1,192,208H24a8,8,0,0,1-6.12-13.15c14.94-17.78,33.52-30.41,54.17-37.17a68,68,0,1,1,71.9,0C164.6,164.44,183.18,177.07,198.13,194.85ZM255.18,154a8,8,0,0,1-6.94,4,7.92,7.92,0,0,1-4-1.07l-4.67-2.7a23.92,23.92,0,0,1-7.58,4.39V164a8,8,0,0,1-16,0v-5.38a23.92,23.92,0,0,1-7.58-4.39l-4.67,2.7a7.92,7.92,0,0,1-4,1.07,8,8,0,0,1-4-14.93l4.66-2.69a23.6,23.6,0,0,1,0-8.76l-4.66-2.69a8,8,0,1,1,8-13.86l4.67,2.7a23.92,23.92,0,0,1,7.58-4.39V108a8,8,0,0,1,16,0v5.38a23.92,23.92,0,0,1,7.58,4.39l4.67-2.7a8,8,0,1,1,8,13.86l-4.66,2.69a23.6,23.6,0,0,1,0,8.76l4.66,2.69A8,8,0,0,1,255.18,154ZM224,144a8,8,0,1,0-8-8A8,8,0,0,0,224,144Z',
+  report: 'M232,208a8,8,0,0,1-8,8H32a8,8,0,0,1,0-16h8V136a8,8,0,0,1,8-8H72a8,8,0,0,1,8,8v64H96V88a8,8,0,0,1,8-8h32a8,8,0,0,1,8,8V200h16V40a8,8,0,0,1,8-8h40a8,8,0,0,1,8,8V200h8A8,8,0,0,1,232,208Z',
+  repeat: 'M24,128A72.08,72.08,0,0,1,96,56h96V40a8,8,0,0,1,13.66-5.66l24,24a8,8,0,0,1,0,11.32l-24,24A8,8,0,0,1,192,88V72H96a56.06,56.06,0,0,0-56,56,8,8,0,0,1-16,0Zm200-8a8,8,0,0,0-8,8,56.06,56.06,0,0,1-56,56H64V168a8,8,0,0,0-13.66-5.66l-24,24a8,8,0,0,0,0,11.32l24,24A8,8,0,0,0,64,216V200h96a72.08,72.08,0,0,0,72-72A8,8,0,0,0,224,120Z',
+  budget: 'M184,89.57V84c0-25.08-37.83-44-88-44S8,58.92,8,84v40c0,20.89,26.25,37.49,64,42.46V172c0,25.08,37.83,44,88,44s88-18.92,88-44V132C248,111.3,222.58,94.68,184,89.57ZM56,146.87C36.41,141.4,24,132.39,24,124V109.93c8.16,5.78,19.09,10.44,32,13.57Zm80-23.37c12.91-3.13,23.84-7.79,32-13.57V124c0,8.39-12.41,17.4-32,22.87Zm-16,71.37C100.41,189.4,88,180.39,88,172v-4.17c2.63.1,5.29.17,8,.17,3.88,0,7.67-.13,11.39-.35A121.92,121.92,0,0,0,120,171.41Zm0-44.62A163,163,0,0,1,96,152a163,163,0,0,1-24-1.75V126.46A183.74,183.74,0,0,0,96,128a183.74,183.74,0,0,0,24-1.54Zm64,48a165.45,165.45,0,0,1-48,0V174.4a179.48,179.48,0,0,0,24,1.6,183.74,183.74,0,0,0,24-1.54ZM232,172c0,8.39-12.41,17.4-32,22.87V171.5c12.91-3.13,23.84-7.79,32-13.57Z',
+  qr: 'M120,56v48a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40h48A16,16,0,0,1,120,56Zm-16,80H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm96-96H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40ZM144,184a8,8,0,0,0,8-8V144a8,8,0,0,0-16,0v32A8,8,0,0,0,144,184Zm64-32H184v-8a8,8,0,0,0-16,0v56H144a8,8,0,0,0,0,16h32a8,8,0,0,0,8-8V168h24a8,8,0,0,0,0-16Zm0,32a8,8,0,0,0-8,8v16a8,8,0,0,0,16,0V192A8,8,0,0,0,208,184Z',
+  warn: 'M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM120,104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,88a12,12,0,1,1,12-12A12,12,0,0,1,128,192Z'
+};
 const IC = {
-  map: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
-  parts: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
-  qr: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 12h8"/></svg>',
+  ...Object.fromEntries(Object.entries(IC_PATH).map(([k, d]) => [k, `<svg width="24" height="24" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>`])),
   more: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   back: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
   plus: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
-  warn: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>',
   moon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
   sun: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   refresh: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>',
-  home: '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z"/></svg>',
-  new: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16M14 4l6 6-9 9H5v-6z"/></svg>',
-  list: '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><circle cx="4" cy="6" r="2"/><circle cx="4" cy="12" r="2"/><circle cx="4" cy="18" r="2"/><rect x="8" y="5" width="13" height="2.4"/><rect x="8" y="11" width="13" height="2.4"/><rect x="8" y="17" width="13" height="2.4"/></svg>',
-  approve: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M8 12l3 3 5-6"/></svg>',
-  machine: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
-  cal: '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M7 2h2v2h6V2h2v2h3v17H4V4h3zm-1 7v10h12V9zm2 2h2v2H8zm4 0h2v2h-2zm-4 4h2v2H8zm4 0h2v2h-2z"/></svg>',
-  docs: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h7l2 2h9v11H3z"/></svg>',
-  flow: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="9" width="6" height="6" rx="1.5"/><rect x="16" y="3" width="6" height="6" rx="1.5"/><rect x="16" y="15" width="6" height="6" rx="1.5"/><path d="M8 12h4m0-6v12m0-12h4m-4 12h4"/></svg>',
-  report: '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="12" width="4" height="9"/><rect x="10" y="7" width="4" height="14"/><rect x="17" y="3" width="4" height="18"/></svg>',
-  admin: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M17 7h5M19.5 4.5v5"/></svg>',
-  user: '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4.5"/><path d="M3 21c.6-4.6 4.3-7 9-7s8.4 2.4 9 7z"/></svg>',
-  clock: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   out: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 4h6v16h-6M3 12h12M10 7l-5 5 5 5"/></svg>'
 };
 
@@ -400,7 +414,10 @@ async function enter(session) {
 }
 
 /* =================== SHELL =================== */
-const NAV_ICON = { crew: 'approve', booking: 'cal', shift: 'list', vscore: 'approve', contracts: 'docs', repeat: 'dash', budget: 'report', guides: 'docs', dash: 'report', vendors: 'user', map: 'map', checks: 'approve', home: 'home', new: 'new', list: 'list', approve: 'approve', flow: 'flow', machine: 'machine', parts: 'parts', cal: 'cal', docs: 'docs', report: 'report', admin: 'admin' };
+// สีประจำหมวด (style.css: --c-…) · เมนู ปุ่มลัด และแถบล่างใช้สีเดียวกัน
+const CAT_OF = { dash: 'over', home: 'work', new: 'work', shift: 'work', approve: 'work', list: 'work', cal: 'plan', checks: 'plan', map: 'plan', booking: 'plan', parts: 'stock', vendors: 'stock', vscore: 'stock', contracts: 'stock', machine: 'master', forms: 'master', crew: 'master', guides: 'master', docs: 'master', admin: 'master', report: 'report', repeat: 'report', budget: 'report' };
+const itKey = it => it[4] === 'ck:forms' ? 'forms' : it[0];
+const itIcon = it => IC[it[0] === 'home' && isOp() ? 'house' : itKey(it)] || '';
 // เมนูหลัก 5 หมวด (แถบบนคอม · แถบล่างมือถือ) · item: [view, ชื่อ, คำอธิบาย, ตัวเลข, แท็บ 'group:key']
 const apprCount = () => D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
 function cats() {
@@ -423,7 +440,7 @@ function curCat() {
   return cs.find(c => c[2].some(it => it[0] === v && (!it[4] || itemOn(it)))) || cs.find(c => c[2].some(it => it[0] === v)) || cs[0];
 }
 const catBadge = c => c[2].reduce((a, it) => a + (it[3] || 0), 0);
-const navAttr = it => `data-nav="${it[0]}"${it[4] ? ` data-navtab="${it[4]}"` : ''}`;
+const navAttr = it => `data-hue="${CAT_OF[itKey(it)] || 'over'}" data-nav="${it[0]}"${it[4] ? ` data-navtab="${it[4]}"` : ''}`;
 const CRUMBS = { crew: 'ทักษะทีมงาน', booking: 'จองเครื่อง', shift: 'ส่งต่อกะ', vscore: 'ประเมินผู้ซ่อม', contracts: 'ประกัน / สัญญา', repeat: 'เครื่องเสียซ้ำ', budget: 'งบประมาณ', guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
 const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (['scan', 'vendors'].includes(S.view) && k === 'machine');
 function render() {
@@ -444,7 +461,7 @@ function render() {
       <datalist id="tbMlist">${D.machines.map(m => `<option value="${esc(m.machine_no)}">${esc(m.machine_name || '')}</option>`).join('')}</datalist>
       <div class="sp"></div>
       ${TRIAL_USER ? '<span class="demo-flag" title="เข้าด้วยอีเมลอย่างเดียว ยังไม่ใช่ Login จริง">โหมดทดลอง</span>' : ''}
-      ${canReport() && !isOp() ? `<button class="btn tb-cta desk-only" data-nav="new">${IC.plus}<span>แจ้งซ่อม</span></button>` : ''}
+      ${canReport() && !isOp() ? `<button class="btn tb-cta desk-only" data-nav="new">${IC.new}<span>แจ้งซ่อม</span></button>` : ''}
       <button class="btn ghost tb-qr desk-only" data-scanqr>${IC.qr}<span>สแกน QR</span></button>
       <button class="iconbtn ghosty" id="themeBtn" title="สลับธีม" aria-label="สลับธีมสว่าง/มืด">${isDark() ? IC.sun : IC.moon}</button>
       <button class="iconbtn ghosty" id="refresh" title="รีเฟรชข้อมูล" aria-label="รีเฟรชข้อมูล">${IC.refresh}</button>
@@ -452,7 +469,7 @@ function render() {
       <button class="iconbtn ghosty desk-only" id="logout" title="ออกจากระบบ" aria-label="ออกจากระบบ">${IC.out}</button>
     </header>
     <div class="frame">
-    <nav class="side tnav desk-only" aria-label="เมนูหลัก">${cs.map(c => `${c[0] === 'op' ? '' : `<p class="side-g">${c[1]}</p>`}${c[2].map(it => `<button ${navAttr(it)} class="sn ${itemOn(it) ? 'on' : ''}" title="${esc(it[2])}">${IC[NAV_ICON[it[0]]] || ''}<span>${it[1]}</span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`).join('')}`).join('')}</nav>
+    <nav class="side tnav desk-only" aria-label="เมนูหลัก">${cs.map(c => `${c[0] === 'op' ? '' : `<p class="side-g">${c[1]}</p>`}${c[2].map(it => `<button ${navAttr(it)} class="sn ${itemOn(it) ? 'on' : ''}" title="${esc(it[2])}">${itIcon(it)}<span>${it[1]}</span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`).join('')}`).join('')}</nav>
     <div class="content">
     <div class="crumbs desk-only">${back ? `<button class="btn ghost sm" data-nav="${backTo}">${IC.back}<span>กลับ</span></button>` : ''}<span>${cc[1]}</span><span aria-hidden="true">›</span><b>${page}</b>${back ? `<span class="sub">${sub}</span>` : ''}<span class="sp"></span><span class="sub">${esc(C.APP_NAME)}${window.APP_VERSION ? ' · v' + esc(window.APP_VERSION) : ''}</span></div>
     ${!back && cc[2].length > 1 ? `<nav class="subnav mob-only" aria-label="${cc[1]}">${cc[2].map(it => `<button ${navAttr(it)} class="chip ${itemOn(it) ? 'on' : ''}">${it[1]}${it[3] ? ` <span class="tn">${it[3]}</span>` : ''}</button>`).join('')}</nav>` : ''}
@@ -460,15 +477,15 @@ function render() {
     </div></div>
   </div>
   <nav class="bnav ${isOp() ? (D.hasMap ? 'op op4' : 'op') : ''}" aria-label="เมนูหลัก">
-    ${isOp() ? `<button data-nav="home" class="${navOn('home') ? 'on' : ''}">${IC.home}<span>หน้าหลัก</span></button>${D.hasMap ? `<button data-nav="map" class="${navOn('map') ? 'on' : ''}">${IC.map}<span>แผนผัง</span></button>` : ''}<button data-scanqr class="fabw" aria-label="สแกน QR ที่เครื่อง"><span class="fab">${IC.qr}</span><span>สแกน</span></button>`
-      : bmain.map(b => b ? (() => { const c = cs.find(x => x[0] === b[3]), n = c ? catBadge(c) : 0; return `<button data-nav="${b[0]}" class="${cc[0] === b[3] ? 'on' : ''}">${b[2]}<span>${b[1]}</span>${n ? `<i class="badge">${n}</i>` : ''}</button>`; })() : `<button data-scanqr class="fabw" aria-label="สแกน QR ที่เครื่อง"><span class="fab">${IC.qr}</span><span>สแกน</span></button>`).join('')
+    ${isOp() ? `<button data-nav="home" data-hue="work" class="${navOn('home') ? 'on' : ''}">${IC.house}<span>หน้าหลัก</span></button>${D.hasMap ? `<button data-nav="map" data-hue="plan" class="${navOn('map') ? 'on' : ''}">${IC.map}<span>แผนผัง</span></button>` : ''}<button data-scanqr class="fabw" aria-label="สแกน QR ที่เครื่อง"><span class="fab">${IC.qr}</span><span>สแกน</span></button>`
+      : bmain.map(b => b ? (() => { const c = cs.find(x => x[0] === b[3]), n = c ? catBadge(c) : 0; return `<button data-nav="${b[0]}" data-hue="${b[3]}" class="${cc[0] === b[3] ? 'on' : ''}">${b[2]}<span>${b[1]}</span>${n ? `<i class="badge">${n}</i>` : ''}</button>`; })() : `<button data-scanqr class="fabw" aria-label="สแกน QR ที่เครื่อง"><span class="fab">${IC.qr}</span><span>สแกน</span></button>`).join('')
         + `<button id="moreBtn" class="${['master', 'report'].includes(cc[0]) ? 'on' : ''}">${IC.more}<span>เมนู</span></button>`}
   </nav>`;
   bind();
 }
 function moreSheet() {
   modal(`<div class="sheet-head">${avatar(S.me.email)}<div><b>${esc(S.me.full_name || S.me.email)}</b><div class="sub">${esc(roleText(S.me))}</div></div></div>
-    ${cats().map(([, g, items]) => `<p class="side-g">${g}</p><div class="sheet-grid">${items.map(it => `<button ${navAttr(it)} class="${itemOn(it) ? 'on' : ''}">${IC[NAV_ICON[it[0]]] || ''}<span>${it[1]}</span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`).join('')}</div>`).join('')}
+    ${cats().map(([, g, items]) => `<p class="side-g">${g}</p><div class="sheet-grid">${items.map(it => `<button ${navAttr(it)} class="${itemOn(it) ? 'on' : ''}">${itIcon(it)}<span>${it[1]}</span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`).join('')}</div>`).join('')}
     <p class="sub" style="margin-top:12px">${esc(C.APP_NAME)}${window.APP_VERSION ? ' · v' + esc(window.APP_VERSION) : ''}</p>
     <div class="btns" style="margin-top:8px"><button class="btn ghost" id="logout2">${IC.out} ออกจากระบบ</button><button class="btn ghost" data-close>ปิด</button></div>`, 'sheet');
   $$('#modal [data-nav]').forEach(b => b.onclick = () => { closeModal(); goNav(b); });
@@ -641,17 +658,17 @@ const VIEWS = {
     const pl = planList(), onTime = pl.filter(x => x.days >= 0).length;
     const apprN = D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
     const ckTodo = D.hasChecklist ? ckMachines().filter(m => !ckToday(m.machine_no)).length : 0, ckNg = D.hasChecklist && canReport() ? ckNgOpen().length : 0;
-    const sc = (ic, label, sub, attr, n, tone = '') => `<button class="sc ${tone}" ${attr}><span class="sc-i">${ic}</span><span class="sc-t"><b>${label}</b><small>${sub}</small></span>${n ? `<i class="sc-n" data-count="${n}">${n}</i>` : ''}</button>`;
+    const sc = (ic, label, sub, attr, n, tone = '', c = 'work') => `<button class="sc ${tone}" data-hue="${c}" ${attr}><span class="sc-i">${ic}</span><span class="sc-t"><b>${label}</b><small>${sub}</small></span>${n ? `<i class="sc-n" data-count="${n}">${n}</i>` : ''}</button>`;
     const shortcuts = [
       sc(IC.qr, 'สแกน QR', 'แจ้งซ่อม · ตรวจ · ดูเครื่อง', 'data-scanqr', 0, 'sc-main'),
-      canCreate() ? sc(IC.plus, 'แจ้งซ่อม', 'เปิดใบงานใหม่', 'data-nav="new"', 0) : '',
-      role() === 'manager' && !isAdmin() ? '' : sc(IC.approve, 'งานรอฉัน', t.length ? 'กดเพื่อดูรายการ' : 'ไม่มีงานค้าง', 'data-hometab="mine"', t.length),
+      canCreate() ? sc(IC.new, 'แจ้งซ่อม', 'เปิดใบงานใหม่', 'data-nav="new"', 0) : '',
+      role() === 'manager' && !isAdmin() ? '' : sc(IC.home, 'งานรอฉัน', t.length ? 'กดเพื่อดูรายการ' : 'ไม่มีงานค้าง', 'data-hometab="mine"', t.length),
       apprN ? sc(IC.approve, 'รออนุมัติ', role() === 'manager' ? 'MEMO รอคุณ' : 'ใบงานรอ FD', 'data-hometab="appr"', apprN, 'sc-warn') : '',
       crit ? sc(IC.warn, 'เกินกำหนด', 'งานซ่อมที่เลยกำหนดเสร็จ', 'data-nav="dash"', crit, 'sc-bad') : '',
       ckNg ? sc(IC.warn, 'NG รอแจ้งซ่อม', 'ผลตรวจก่อนใช้งานวันนี้', 'data-nav="checks"', ckNg, 'sc-bad') : '',
-      ckTodo ? sc(IC.approve, 'ตรวจเครื่อง', 'ยังไม่ตรวจวันนี้', 'data-nav="checks"', ckTodo) : '',
-      sc(IC.cal, 'PM / CAL', soon ? 'ครบใน 30 วัน' : 'ดูแผน', 'data-nav="cal"', soon),
-      canCreate() && D.hasParts ? sc(IC.parts, 'อะไหล่', 'เบิก · ขอซื้อ', 'data-nav="parts"', 0) : ''
+      ckTodo ? sc(IC.checks, 'ตรวจเครื่อง', 'ยังไม่ตรวจวันนี้', 'data-nav="checks"', ckTodo, '', 'plan') : '',
+      sc(IC.cal, 'PM / CAL', soon ? 'ครบใน 30 วัน' : 'ดูแผน', 'data-nav="cal"', soon, '', 'plan'),
+      canCreate() && D.hasParts ? sc(IC.parts, 'อะไหล่', 'เบิก · ขอซื้อ', 'data-nav="parts"', 0, '', 'stock') : ''
     ].filter(Boolean).join('');
     return `<div class="hello"><h1>สวัสดี, ${esc(String(S.me.full_name || S.me.email).split(' ')[0])}</h1><span class="sub">${esc(roleText(S.me))}${t.length ? ` · มี ${t.length} งานรอคุณ` : ' · ไม่มีงานค้าง'}</span></div>
     <div class="shortcuts">${shortcuts}</div>
@@ -678,7 +695,7 @@ const VIEWS = {
     const chips = [['open', 'ยังเปิด', D.requests.filter(q => OPEN(q.status)).length], ['all', 'ทั้งหมด', D.requests.length], ['down', 'เครื่องหยุด', D.requests.filter(q => OPEN(q.status) && q.machine_down).length], ['hold', 'พักงาน', D.requests.filter(q => OPEN(q.status) && q.hold_reason).length], ...STATUS_ORDER.map(s => [s, SL[s], D.requests.filter(q => q.status === s).length])].filter(x => x[2] || ['open', 'all'].includes(x[0]));
     if (S.listView === 'flow') return VIEWS.flow();
     return `<div class="h-row"><h1>ใบงานทั้งหมด</h1><span class="sub">${rows.length} รายการ</span>${listToggle()}${moreMenu(['<button class="mi" id="expReq">Export Excel</button>'])}</div>
-    <div class="fbar">${chips.map(([k, l, n]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-filter="${k}">${l} <span class="sub">${n}</span></button>`).join('')}
+    <div class="fbar"><div class="fchips">${chips.map(([k, l, n]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-filter="${k}">${l} <span class="sub">${n}</span></button>`).join('')}</div>
     <div class="sp"></div><label class="sr" for="q">ค้นหา</label><input id="q" class="search" placeholder="ค้นหา เลขที่ / เครื่อง / SAP / MEMO / PO" value="${esc(S.q)}"></div>
     ${taskTable(rows)}`;
   },
@@ -2229,7 +2246,7 @@ function ckCard(m) {
   return `<section class="ck-card ${r ? (r.ng_count ? 'ng' : 'ok') : ''}">
     <div class="ck-c1"><b>ตรวจก่อนใช้งานวันนี้</b><span class="sub">แบบฟอร์ม ${esc(t.name)} · ${t.items.length} ข้อ</span></div>
     ${r ? `<div class="ck-c1">${r.ng_count ? `<b class="bad-t">พบ NG ${r.ng_count} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>'}<span class="sub">โดย ${esc(ckWho(r))} · ${hhmm(r.created_at)} น.</span></div><button class="btn ghost" data-ckview="${r.id}">ดูผลตรวจ</button>`
-      : `<button class="btn" data-ck="${esc(m.machine_no)}">${IC.approve}<span>ตรวจก่อนใช้งาน</span></button>`}
+      : `<button class="btn" data-ck="${esc(m.machine_no)}">${IC.checks}<span>ตรวจก่อนใช้งาน</span></button>`}
   </section>`;
 }
 function ckHistory(no) {
@@ -4035,6 +4052,7 @@ function closeModal() { $('#modal')?.remove(); }
 
 /* ---------- bind ---------- */
 function bind() {
+  const sn = $('.subnav'), on = sn && sn.querySelector('.chip.on'); if (on) sn.scrollLeft = on.offsetLeft - sn.offsetLeft - 16; const fc = $('.fchips'), fo = fc && fc.querySelector('.chip.on'); if (fo) fc.scrollLeft = fo.offsetLeft - fc.offsetLeft - 16;   // เลื่อนแถบเมนูย่อยไปหาเมนูที่เลือก
   $$('[data-nav]').forEach(b => b.onclick = e => { e.preventDefault(); goNav(b); });
   $$('[data-open]').forEach(r => r.onclick = e => { e.preventDefault(); if (r.dataset.goact) S.goAct = true; openDetail(r.dataset.open); });
   $$('[data-hometab]').forEach(b => b.onclick = () => { S.tab.home = b.dataset.hometab; render(); $('#homeTasks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
