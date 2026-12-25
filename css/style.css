@@ -1213,3 +1213,4 @@ details.more .mi.bad-t{color:var(--bad)}
 .tk-for{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:8px 0 4px}.tk-for label{display:flex;align-items:center;gap:8px;min-height:40px}
 .gd-ms>.sk[data-sks]{padding:0}
 @media (max-width:760px){.wh,.wh-h b{width:58px}.tk{flex-wrap:wrap}.tk .inp{order:-1;flex:1 0 100%}.tk .btn{margin-right:auto}}
+.lv-inp{min-width:120px;margin-top:4px}

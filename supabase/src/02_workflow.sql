@@ -35,5 +35,11 @@ alter table public.requests drop constraint if exists requests_job_type_check;
 alter table public.requests add constraint requests_job_type_check
   check (job_type is null or job_type in ('self_fix','normal','special','pmcal','purchase'));
 
-create unique index if not exists requests_pmcal_uniq on public.requests(machine_no, pmcal_kind, due_date)
-  where job_type = 'pmcal';
+-- ใบที่ยกเลิกแล้วไม่นับ เปิดใบใหม่ของรอบเดิมได้
+drop index if exists public.requests_pmcal_uniq;
+create unique index requests_pmcal_uniq on public.requests(machine_no, pmcal_kind, due_date)
+  where job_type = 'pmcal' and status <> 'cancelled';
+
+alter table public.requests
+  add column if not exists in_house boolean not null default false,   -- PM ที่ทำเองในแผนก (ไม่ผ่าน MEMO / PO)
+  add column if not exists parts_issue jsonb;                         -- อะไหล่ที่เบิกตอนปิดงาน [{part_no, qty}] ตัดยอดพร้อมปิดงาน

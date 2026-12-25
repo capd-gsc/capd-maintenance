@@ -1,0 +1,86 @@
+// 28-flow-fixes.js — วันที่บน Tag · สต็อก · ทางเลือกในขั้นตอนใบงาน · สิทธิ์ MEMO — run through tests/run-all.js
+const {chromium}=require('playwright');const fs=require('fs');const {Client}=require('pg');const env=require('../lib/env.js');
+(async()=>{const q=await require('../lib/bridge.js')();const db=new Client(env.pg);await db.connect();
+const row=async(s,a)=>(await db.query(s,a)).rows;const one=async(s,a)=>(await row(s,a))[0];
+const b=await chromium.launch();const errs=[];
+const page=async vp=>{const p=await b.newPage({viewport:vp||{width:1280,height:900},timezoneId:'Asia/Bangkok'});require('../lib/reveal.js')(p);p.on('pageerror',e=>errs.push(e.message));
+  await p.route('http://bridge.local/q',async r=>{const res=await q(JSON.parse(r.request().postData()));if(res.error)console.log('   [db refused]',res.error.message);r.fulfill({body:JSON.stringify(res),contentType:'application/json'})});
+  await p.route('**/supabase.js',r=>r.fulfill({body:fs.readFileSync(env.client,'utf8'),contentType:'application/javascript'}));
+  await p.route('**/xlsx.full.min.js',r=>r.fulfill({body:'window.XLSX={utils:{book_new:()=>({s:[]}),aoa_to_sheet:a=>({a}),book_append_sheet:(w,s,n)=>w.s.push([n,s.a])},writeFile:(w,n)=>{window.__x=[n,w.s]}}',contentType:'application/javascript'}));
+  await p.route('**/qrcode.js',r=>r.fulfill({body:'',contentType:'application/javascript'}));
+  await p.route('**fonts.googleapis.com/**',r=>r.fulfill({body:'',contentType:'text/css'}));return p};
+const ok=(c,l)=>console.log((c?'PASS ':'FAIL ')+l);
+const U=n=>`user${String(n).padStart(2,'0')}@scg.com`;const H=e=>e?{'x-capd-user':e}:{};const admin=U(1),mem=U(21),other=U(14);
+const Q=(op,t,payload,f,e)=>q({op,t,payload,f:f||[],order:[],email:'',headers:H(e)});
+const rpc=(t,args,e)=>q({op:'rpc',t,args,email:'',headers:H(e)});
+const day=async n=>(await one("select ((now() at time zone 'Asia/Bangkok')::date - $1::int)::text d",[n])).d;
+const last=async()=>(await one("select cal_last_date::text d from machines where machine_no='T-01'")).d;
+const pt=(o={})=>({t:'แรงดึง',u:'N',ref:100,read:100.5,tol:1,tk:'abs',...o});
+const add=(o,e=mem)=>Q('insert','cal_results',{machine_no:'T-01',points:[],verdict:'pass',note:null,...o},[],e);
+const n=async()=>(await one('select count(*)::int n from cal_results')).n;
+const login=async(p,e)=>{await p.goto(env.url);await p.waitForTimeout(400);await p.fill('#trEmail',e);await p.click('#fTrial button');await p.waitForTimeout(1000)};
+const J=async id=>one('select * from requests where id=$1',[id]),up=(id,pl,e)=>Q('update','requests',pl,[['id',id]],e),no=r=>!!r.error;
+const mk=async o=>{o={machine_no:'T-01',reporter:mem,symptom:'ทดสอบ',urgency:'Medium',...o};const k=Object.keys(o),c=v=>v&&typeof v==='object'&&!(Array.isArray(v)&&typeof v[0]==='string')?JSON.stringify(v):v;await db.query('begin');await db.query("select set_config('capd.system','1',true)");const r=await db.query(`insert into requests(${k}) values (${k.map((_,i)=>'$'+(i+1))}) returning id`,Object.values(o).map(c));await db.query('commit');return r.rows[0].id};
+const mach=async()=>one("select pm_last_date::text pm,cal_last_date::text cal from machines where machine_no='T-01'"),stock=async p=>Number((await one('select stock from spare_parts where part_no=$1',[p]))?.stock);
+const fd=(await one("select fds_for('T-01') f")).f[0],fdOther=(await one("select email from app_users where role='foreman_day' and email<>$1 and fd_type is not null and fd_type<>(select fd_type from app_users where email=$1) limit 1",[fd]))?.email,mgr=U(9),mgr2=U(10);
+await db.query("update machines set pm_last_date=current_date-400,pm_interval_month=12,cal_last_date=current_date-400,cal_interval_month=12,responsibility=$1 where machine_no='T-01'",[mem]);
+await db.query("insert into spare_parts(part_no,name,unit) values('ZZ','ลูกปืน','ชิ้น')");await Q('insert','part_tx',{part_no:'ZZ',qty:10,kind:'opening',note:'x'},[],admin);
+// ---------- PM: ยกเลิกแล้วเปิดใหม่ · ทำเอง ----------
+const open=()=>rpc('open_pmcal_job',{p_machine:'T-01',p_kind:'PM'},mem),live=async()=>(await one("select count(*)::int n from requests where machine_no='T-01' and pmcal_kind='PM' and status not in ('closed','cancelled')")).n;
+const pm1=(await open()).data;await up(pm1,{status:'cancelled',return_note:'เลื่อน'},admin);
+await rpc('ensure_pmcal_jobs',{},admin);ok(await live()===0,'cancelled PM is not reopened by the system straight away');
+await db.query("alter table requests disable trigger user");await db.query("update requests set updated_at=now()-interval '8 days' where id=$1",[pm1]);await db.query("alter table requests enable trigger user");
+await rpc('ensure_pmcal_jobs',{},admin);ok(await live()===1,'after 7 days the system opens it again');
+const pm2=(await open()).data;ok(pm2!==pm1&&(await J(pm2)).status==='quotation'&&(await open()).data===pm2,'opening by hand gives the live job, not the cancelled one');
+ok(no(await up(pm2,{status:'closed',fix_detail:'x'},mem))&&no(await up(pm2,{status:'closed',in_house:true,fix_detail:' '},mem))&&no(await up(pm2,{status:'closed',in_house:true,fix_detail:'x'},other)),'in-house close needs the flag, a result, and the right person');
+ok(!(await up(pm2,{status:'closed',in_house:true,fix_detail:'อัดจารบี',end_at:'2026-03-09T19:00:00.000Z',parts_issue:[{part_no:'ZZ',qty:2}]},mem)).error&&(await mach()).pm==='2026-03-10'&&await stock('ZZ')===8,'PM done in-house; 02:00 Thai time counts as that day; parts issued once');
+await up(pm2,{fix_detail:'แก้คำ'},admin);ok(await stock('ZZ')===8,'editing a closed job does not issue again');
+const calQ=await mk({status:'quotation',job_type:'pmcal',pmcal_kind:'CAL',due_date:'2026-01-02',assignee:mem});ok(no(await up(calQ,{status:'closed',in_house:true,fix_detail:'x'},mem)),'CAL still needs the vendor route');
+await up(calQ,{in_house:true},admin);ok((await J(calQ)).in_house===false,'the in-house flag cannot be set on its own');
+// ---------- เปลี่ยนช่องทางซ่อม ----------
+const norm=o=>mk({status:'ext_repair',job_type:'normal',repair_unit:'RMT',external_ref:'S1',...o});
+let id=await norm();ok(no(await up(id,{status:'quotation',job_type:'special',assignee:mem},mem))&&(!fdOther||no(await up(id,{status:'quotation',job_type:'special',assignee:mem},fdOther)))&&!(await up(id,{status:'quotation',job_type:'special',assignee:mem},fd)).error,'only the FD of the machine can pass an RMT job to a vendor');
+id=await norm();ok(!(await up(id,{status:'wait_admin',repair_unit:'FM',external_ref:null},fd)).error&&!(await up(id,{repair_unit:'RMT'},fd)).error&&no(await up(id,{repair_unit:'RMT',symptom:'x'},fd)),'FD switches RMT / FM and nothing else');
+ok(no(await up(id,{status:'pending_fd'},admin))&&!(await up(id,{status:'pending_fd',job_type:null,repair_unit:null,return_note:'ผิดหน่วย'},admin)).error,'Admin sends it back with a reason');
+// ---------- Vendor ยกเลิกหลัง PO ----------
+const po=o=>mk({status:'po_vendor',job_type:'special',assignee:mem,po_no:'P1',vendor:'V',quotation_amount:5,memo_step:1,memo_approvers:[mgr],...o});
+id=await po();ok(no(await up(id,{status:'quotation'},mem))&&!(await up(id,{status:'quotation',return_note:'ส่งไม่ได้'},mem)).error,'vendor drops out: back to quotation with a reason');
+let j=await J(id);ok(!j.po_no&&!j.vendor&&j.quotation_amount===null&&j.memo_step===0,'old PO, vendor and price cleared');
+id=await po({job_type:'purchase',items:[{name:'a',qty:5,recv:2}]});ok(no(await up(id,{status:'quotation',return_note:'x'},mem)),'not after part of the goods arrived');
+// ---------- ยกเลิกโดย FD · คำขอซื้อส่งกลับ ----------
+id=await mk({status:'pending_fd'});ok(no(await up(id,{status:'cancelled'},fd))&&no(await up(id,{status:'cancelled',return_note:'ซ้ำ'},other))&&!(await up(id,{status:'cancelled',return_note:'ซ้ำ'},fd)).error&&!(await J(id)).approved_by,'FD cancels a duplicate, not counted as approved');
+ok(no(await up(await norm(),{status:'cancelled',return_note:'x'},fd)),'after SAP only the system admin cancels');
+const buy=await mk({machine_no:null,status:'returned',job_type:'purchase',items:[{name:'a',qty:10}],symptom:'ขอซื้อ: a × 10 · ของหมด',return_note:'มากไป'});
+ok(no(await up(buy,{status:'closed',job_type:'self_fix',fix_detail:'x'},mem))&&no(await up(buy,{status:'pending_fd',items:[]},mem))&&no(await up(buy,{status:'pending_fd',items:[{name:'a',qty:0}]},mem)),'returned purchase cannot close as self-fixed or go empty');
+// ---------- MEMO ----------
+const qv=a=>[{vendor:'V',amount:a,chosen:true}],memo=async(ap,amt,e=mem)=>{const i=await mk({status:'quotation',job_type:'special',assignee:mem});return {i,r:await up(i,{status:'memo_approval',quotes:qv(amt),memo_approvers:ap,memo_no:'1'},e)}};
+await db.query('update app_users set memo_approver=true where email=$1',[mem]);
+ok(no((await memo([],1)).r)&&no((await memo([mem],1)).r)&&no((await memo([mem],1,admin)).r)&&no((await memo([other],1)).r)&&no((await memo([mgr,mgr],1)).r),'MEMO refused: nobody, yourself, the owner of the job, no right, same person twice');
+ok(!no((await memo([mgr],900000)).r),'levels not set yet: no amount check');
+await db.query('update app_users set memo_level=2 where email=$1',[mgr]);await db.query('update app_users set memo_level=3 where email=$1',[mgr2]);
+ok(no((await memo([mgr],300001)).r)&&!no((await memo([mgr],300000)).r)&&!no((await memo([mgr,mgr2],900000)).r)&&no((await memo([mgr,mgr2],1000001)).r),'amount needs an approver of that level');
+// ---------- หน้าเว็บ ----------
+const p=await page();p.setDefaultTimeout(5000);const as=async(e,id)=>{await p.goto(env.url);await p.waitForTimeout(300);if(await p.locator('#logout').count()){await p.click('#logout');await p.waitForTimeout(500)}await login(p,e);if(id){await p.goto(env.url+'?job='+id);await p.waitForTimeout(1100)}},act=async a=>{await p.click(`#main [data-act="${a}"]`);await p.waitForTimeout(900)},more=async t=>{const l=p.locator('[data-tabbtn^="act:"]',{hasText:t});if(await l.count())await l.click();await p.waitForTimeout(150)};
+const cert=[{kind:'cert',name:'c',path:'c'}],cal=await mk({status:'po_vendor',job_type:'pmcal',pmcal_kind:'CAL',due_date:'2026-01-03',assignee:mem,po_no:'9',vendor:'LabX',attachments:cert});
+await as(mem,cal);await more('สรุปผล');await p.fill('#pvFix','สอบเทียบ');await p.selectOption('#pvPt0','ZZ');await p.fill('#pvPq0','2');await p.fill('#crDate','2020-01-01');await p.selectOption('#crVerdict','pass');await act('close_special');await act('close_special');
+ok((await J(cal)).status==='po_vendor'&&await stock('ZZ')===8,'close refused twice: stock untouched');
+const d20=await day(20);await more('สรุปผล');await p.fill('#crDate',d20);await act('close_special');ok((await J(cal)).status==='closed'&&await stock('ZZ')===6,'close accepted: stock taken once');
+const dmy=s=>s.slice(8)+'/'+s.slice(5,7)+'/'+s.slice(2,4),tags=async()=>{await p.waitForTimeout(300);return p.locator('#tgSheet .tag').allInnerTexts()};
+await p.evaluate(()=>document.querySelector('[data-tagjob]').click());let t=(await tags())[0];ok(t.includes(dmy(d20))&&t.includes('LabX'),'CAL tag from the job shows the calibration date');
+await p.goto(env.url+'?m=T-01');await p.waitForTimeout(1200);await p.evaluate(()=>document.querySelector('[data-tag]').click());t=await tags();ok(t.length===2&&t[0].includes('10/03/26')&&t[1].includes(dmy(d20)),'machine tags show the PM and CAL dates of the plan');
+await Q('insert','cal_results',{machine_no:'T-01',cal_date:await day(2),points:[],verdict:'fail',note:'เพี้ยน'},[],mem);await p.goto(env.url+'?m=T-01');await p.waitForTimeout(1200);await p.evaluate(()=>document.querySelector('[data-tag]').click());t=await tags();ok(t.length===1&&t[0].includes('PM TAG'),'no CAL tag for a machine that failed');
+const pm3=(await open()).data;await p.goto(env.url+'?job='+pm3);await p.waitForTimeout(1100);await more('ทำ PM เอง');await p.fill('#phFix','ทำความสะอาด');await p.screenshot({path:'inhouse.png',fullPage:true});await act('close_inhouse');j=await J(pm3);ok(j.status==='closed'&&j.in_house&&j.downtime_min===null&&/ทำเองในแผนก/.test(await p.textContent('#main')),'PM closed in-house from the page');
+await p.goto(env.url+'?job='+buy);await p.waitForTimeout(1100);ok(await p.inputValue('#prWhy')==='ของหมด'&&await p.inputValue('#prQ0')==='10','returned purchase shows its items');await p.fill('#prQ0','4');await act('buy_resend');j=await J(buy);ok(j.status==='pending_fd'&&Number(j.items[0].qty)===4&&j.symptom==='ขอซื้อ: a × 4 · ของหมด','quantity changed and sent again');
+const v1=await po();await p.goto(env.url+'?job='+v1);await p.waitForTimeout(1100);await more('ทำงานให้ไม่ได้');await p.fill('#vcNote','ปิดงานไม่ทัน');await act('vendor_cancel');ok((await J(v1)).status==='quotation'&&(await p.textContent('#main')).includes('P1')&&!(await p.locator('#mfApp0 option').allTextContents()).join().includes('User 21'),'vendor cancelled; reason shown; cannot pick yourself as approver');
+const rcv=await mk({status:'po_vendor',job_type:'purchase',assignee:mem,po_no:'P2',machine_no:null,items:[{name:'ลูกปืน',part_no:'ZZ',qty:5,unit:'ชิ้น'}]});await p.goto(env.url+'?job='+rcv);await p.waitForTimeout(1100);
+await db.query("alter table requests disable trigger user");await db.query(`update requests set items='[{"name":"ลูกปืน","part_no":"ZZ","qty":5,"unit":"ชิ้น","recv":1}]' where id=$1`,[rcv]);await db.query("alter table requests enable trigger user");
+await act('recv_close');ok((await J(rcv)).status==='po_vendor'&&await stock('ZZ')===6,'someone else received meanwhile: refused, stock untouched');
+await p.goto(env.url+'?job='+rcv);await p.waitForTimeout(1100);await act('recv_close');ok((await J(rcv)).status==='closed'&&await stock('ZZ')===10,'received the rest: stock and job together');
+ok(no(await rpc('purchase_receive',{p:{id:rcv,seen:[],parts:[],tx:[],patch:{items:[]}}},mem))&&no(await rpc('purchase_receive',{p:{id:rcv,seen:[],patch:{items:[]}}},'')),'receive function refuses closed jobs and strangers');
+const e1=await norm();await as(fd,e1);await more('เปลี่ยนช่องทาง');await p.fill('#rrNote','ไม่มีอะไหล่');await p.screenshot({path:'reroute.png',fullPage:true});await act('reroute');j=await J(e1);ok(j.status==='quotation'&&j.job_type==='special'&&/S1/.test(j.return_note)&&/Special/.test(await p.textContent('.jflow')),'FD passes an RMT job to a vendor from the page');
+const du=await mk({status:'wait_admin',job_type:'normal',repair_unit:'RMT'});await p.goto(env.url+'?job='+du);await p.waitForTimeout(1100);ok(await p.locator('#qCancel').count()===1,'FD has the cancel button');
+await as(admin,du);await more('ส่งกลับ');await p.fill('#sbNote','เครื่องนี้ต้อง FM');await act('admin_back');ok((await J(du)).status==='pending_fd'&&(await p.textContent('#main')).includes('เครื่องนี้ต้อง FM'),'Admin sends back; FD sees why');
+await p.evaluate(()=>document.querySelector('.tnav [data-nav="admin"]').click());await p.waitForTimeout(500);const row9=p.locator('tr',{hasText:mgr});await row9.locator('.lv-inp').selectOption('4');await row9.locator('[data-psave]').click();await p.waitForTimeout(800);ok((await one('select memo_level l from app_users where email=$1',[mgr])).l===4,'approval level set on the users page');
+const ph=await page({width:390,height:844});ph.setDefaultTimeout(5000);await login(ph,fd);await ph.goto(env.url+'?job='+await norm());await ph.waitForTimeout(1200);ok(await ph.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'fits a phone');await ph.screenshot({path:'reroute-phone.png',fullPage:true});
+ok(!errs.length,'no page errors '+errs.join(' | '));
+await b.close();await db.end();process.exit(0)})().catch(e=>{console.log('FAIL crashed '+e.message);process.exit(1)});

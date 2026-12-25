@@ -177,8 +177,14 @@ alter table public.requests drop constraint if exists requests_job_type_check;
 alter table public.requests add constraint requests_job_type_check
   check (job_type is null or job_type in ('self_fix','normal','special','pmcal','purchase'));
 
-create unique index if not exists requests_pmcal_uniq on public.requests(machine_no, pmcal_kind, due_date)
-  where job_type = 'pmcal';
+-- ใบที่ยกเลิกแล้วไม่นับ เปิดใบใหม่ของรอบเดิมได้
+drop index if exists public.requests_pmcal_uniq;
+create unique index requests_pmcal_uniq on public.requests(machine_no, pmcal_kind, due_date)
+  where job_type = 'pmcal' and status <> 'cancelled';
+
+alter table public.requests
+  add column if not exists in_house boolean not null default false,   -- PM ที่ทำเองในแผนก (ไม่ผ่าน MEMO / PO)
+  add column if not exists parts_issue jsonb;                         -- อะไหล่ที่เบิกตอนปิดงาน [{part_no, qty}] ตัดยอดพร้อมปิดงาน
 
 -- ===== 03 auth: ผู้ใช้ (app_users) · ตรวจสิทธิ์ทุกขั้นของใบงาน · RLS =====
 -- ---------- 1. ผู้ใช้ ----------
@@ -202,6 +208,9 @@ create unique index if not exists app_users_short_name_uniq on public.app_users 
 --   insert into public.app_users(email, full_name, role, is_admin) values ('ชื่อ@scg.com', 'ชื่อ นามสกุล', 'member', true);
 
 -- helpers (security definer: อ่าน app_users ได้แม้ RLS ปิดกั้น)
+-- ระดับอำนาจอนุมัติ MEMO: 1 ผจผ. (5,000) · 2 ผจส. (300,000) · 3 ผจฝ. (1 ล้าน) · 4 กจก. / รองกจก. · ว่าง = ยังไม่ระบุ (ไม่ตรวจวงเงิน)
+alter table public.app_users add column if not exists memo_level smallint check (memo_level between 1 and 4);
+
 create or replace function public.cur_user() returns public.app_users
 language sql stable security definer set search_path = public as $$
   select * from public.app_users where email = public.my_email() and active
@@ -316,6 +325,9 @@ declare
   sys boolean := coalesce(current_setting('capd.system', true), '') = '1';
   ok  boolean := false;
   step_app text;
+  fdok boolean;
+  need int;
+  lv int[];
 begin
   if tg_op = 'INSERT' then
     if sys then return new; end if;                                   -- ใบงาน PM/CAL ที่ระบบเปิดเอง
@@ -345,6 +357,7 @@ begin
     raise exception 'แก้เลขที่ ผู้เปิด หรือวันที่เปิดใบงานไม่ได้';
   end if;
   new.updated_at := now();
+  if not (new.status = 'closed' and old.status in ('quotation','memo_rejected')) then new.in_house := old.in_house; end if;
   -- พักงาน / กลับมาทำต่อ: เวลาเริ่มพักใส่โดยระบบ · เปลี่ยนขั้นแล้วการพักหายเอง
   -- เวลาที่พักงานสะสม (นาที) ไม่นับในกำหนดเสร็จ · คำนวณโดยระบบเท่านั้น
   new.held_min := coalesce(old.held_min, 0) + case when old.hold_since is not null and (new.hold_reason is null or new.status <> old.status)
@@ -374,6 +387,7 @@ begin
     or (old.status = 'po_vendor' and coalesce(old.po_no, '') = '' and public.only_changed(old, new, array['po_no','attachments']))) then
     return new;
   end if;
+  fdok := coalesce(public.can_fd(old.machine_no), false);
   if new.status = old.status then
     -- อัปเดตข้อมูลโดยไม่เปลี่ยนขั้น
     ok := case old.status
@@ -381,6 +395,8 @@ begin
       when 'pending_fd'    then me = old.reporter and public.only_report_fields_changed(old, new)
       when 'returned'      then me = old.reporter and public.only_report_fields_changed(old, new)
       when 'memo_approval' then me = step_app and new.memo_step = old.memo_step + 1 and new.memo_step < coalesce(array_length(old.memo_approvers, 1), 0)
+      -- Foreman Day เปลี่ยนหน่วยซ่อม RMT <-> FM ก่อน Admin แจ้ง SAP / K2
+      when 'wait_admin'    then fdok and new.repair_unit in ('RMT','FM') and public.only_changed(old, new, array['repair_unit'])
       when 'quotation'     then me = old.assignee or r = 'foreman_day'
       when 'memo_rejected' then me = old.assignee or r = 'foreman_day'
       when 'po_vendor'     then (me = old.assignee or public.can_fd(old.machine_no)) and new.po_no is not distinct from old.po_no
@@ -400,13 +416,26 @@ begin
     when old.status = 'pending_fd'    and new.status = 'ext_repair'
          then (r = 'foreman_shift' or public.can_fd(old.machine_no)) and old.urgency = 'High' and public.night_now()
               and new.job_type = 'normal' and new.repair_unit in ('RMT','FM') and coalesce(new.external_ref, '') = ''
-    when old.status = 'returned'      and new.status in ('pending_fd','closed')       then me = old.reporter or adm or r in ('foreman_shift','foreman_day')
+    when old.status = 'returned'      and new.status in ('pending_fd','closed')       then (me = old.reporter or adm or r in ('foreman_shift','foreman_day'))
+         and (new.status = 'pending_fd' or (new.job_type = 'self_fix' and old.job_type is distinct from 'purchase'))
+    -- เลือกช่องทางซ่อมผิด: Admin (บทบาท) ส่งกลับให้ Foreman Day เลือกใหม่
+    when old.status = 'wait_admin'    and new.status = 'pending_fd'                   then (sap or fdok) and coalesce(btrim(new.return_note), '') <> ''
+    -- RMT / FM ซ่อมไม่ได้: Foreman Day เปลี่ยนหน่วยซ่อม หรือส่งต่อ Vendor ในใบเดิม
+    when old.status = 'ext_repair'    and new.status = 'wait_admin'                   then fdok and new.job_type = 'normal' and new.repair_unit in ('RMT','FM')
+    when old.status in ('wait_admin','ext_repair') and new.status = 'quotation'       then fdok and new.job_type = 'special' and new.assignee is not null
+    -- PM ที่ทำเองในแผนก: ปิดได้โดยไม่ผ่าน MEMO / PO
+    when old.status in ('quotation','memo_rejected') and new.status = 'closed'        then (me = old.assignee or adm or r = 'foreman_day' or fdok)
+         and old.job_type = 'pmcal' and old.pmcal_kind = 'PM' and new.job_type = 'pmcal' and new.in_house and coalesce(btrim(new.fix_detail), '') <> ''
+    -- Vendor ยกเลิกหลังออก PO: กลับไปขอราคาใหม่ (คำขอซื้อที่รับของแล้วบางส่วนไม่ได้)
+    when old.status = 'po_vendor'     and new.status = 'quotation'                    then (me = old.assignee or adm or fdok) and coalesce(btrim(new.return_note), '') <> ''
+         and not exists (select 1 from jsonb_array_elements(coalesce(old.items, '[]')) x where coalesce((x ->> 'recv')::numeric, 0) > 0)
     when old.status = 'wait_admin'    and new.status = 'ext_repair'                   then sap
     when old.status = 'ext_repair'    and new.status = 'closed'                       then public.can_fd(old.machine_no)
     when old.status in ('quotation','memo_rejected') and new.status = 'memo_approval' then me = old.assignee or adm or r = 'foreman_day'
     when old.status = 'memo_approval' and new.status in ('po_vendor','memo_rejected') then me = step_app
-    -- ยกเลิกใบงาน (ต้องมีเหตุผล): Admin ทุกสถานะที่ยังเปิด · ผู้เปิดใบงานเฉพาะก่อน FD อนุมัติ
-    when new.status = 'cancelled' and old.status not in ('closed','cancelled')     then coalesce(btrim(new.return_note), '') <> '' and (adm or (me = old.reporter and old.status in ('pending_fd','returned')))
+    -- ยกเลิกใบงาน (ต้องมีเหตุผล): Admin ทุกสถานะที่ยังเปิด · ผู้เปิดใบงานเฉพาะก่อน FD อนุมัติ · Foreman Day จนกว่าจะแจ้ง SAP / K2 หรือส่ง MEMO
+    when new.status = 'cancelled' and old.status not in ('closed','cancelled')     then coalesce(btrim(new.return_note), '') <> '' and (adm or (me = old.reporter and old.status in ('pending_fd','returned'))
+         or (fdok and old.status in ('pending_fd','returned','wait_admin','quotation','memo_rejected')))
     when old.status = 'po_vendor'     and new.status = 'closed'                       then (me = old.assignee or adm or public.can_fd(old.machine_no)) and coalesce(new.po_no, '') <> ''
          and (old.job_type is distinct from 'pmcal' or old.pmcal_kind is distinct from 'CAL'
               or exists (select 1 from jsonb_array_elements(coalesce(new.attachments, '[]'::jsonb)) x where x->>'kind' = 'cert'))
@@ -414,16 +443,36 @@ begin
   if not ok then raise exception 'ไม่มีสิทธิ์เปลี่ยนสถานะจาก % เป็น %', old.status, new.status; end if;
 
   -- บันทึกผู้ทำรายการจากฐานข้อมูล ไม่เชื่อค่าที่ส่งมาจากหน้าเว็บ
-  if old.status = 'pending_fd' and new.status <> 'returned' then new.approved_by := me; new.approved_at := now(); end if;
+  if new.status = 'pending_fd' and old.job_type = 'purchase' and (jsonb_array_length(coalesce(new.items, '[]')) = 0
+     or exists (select 1 from jsonb_array_elements(new.items) x where coalesce(btrim(x ->> 'name'), '') = '' or coalesce((x ->> 'qty')::numeric, 0) <= 0)) then
+    raise exception 'คำขอซื้อต้องมีรายการอย่างน้อย 1 รายการ และทุกรายการต้องมีชื่อและจำนวน';
+  end if;
+  if new.in_house and not old.in_house then new.vendor := null; new.quotation_amount := null; end if;
+  if old.status = 'po_vendor' and new.status = 'quotation' then
+    new.vendor := null; new.quotation_amount := null; new.po_no := null; new.vendor_date := null; new.memo_step := 0;
+  end if;
+  if old.status = 'pending_fd' and new.status not in ('returned','cancelled') then new.approved_by := me; new.approved_at := now(); end if;
   if new.status = 'closed' then new.closed_by := me; new.end_at := coalesce(new.end_at, now()); end if;
   if new.status = 'cancelled' then new.closed_by := me; end if;
   -- ส่ง MEMO: Vendor และราคาในใบงานมาจากใบเสนอราคาที่เลือก · ผู้ขออนุมัติและวันที่บันทึกโดยระบบ
   if new.status = 'memo_approval' and old.status <> 'memo_approval' then
+    if coalesce(array_length(new.memo_approvers, 1), 0) = 0 then raise exception 'เลือกผู้อนุมัติ MEMO อย่างน้อย 1 คน'; end if;
+    if (select count(distinct x) from unnest(new.memo_approvers) x) < array_length(new.memo_approvers, 1) then raise exception 'ผู้อนุมัติซ้ำกัน'; end if;
+    if me = any(new.memo_approvers) or old.assignee = any(new.memo_approvers) then raise exception 'ผู้ขออนุมัติหรือผู้รับผิดชอบงาน อนุมัติ MEMO ของตัวเองไม่ได้'; end if;
+    if exists (select 1 from unnest(new.memo_approvers) x where not exists (select 1 from public.app_users u where u.email = x and u.active and u.memo_approver)) then
+      raise exception 'มีผู้อนุมัติที่ไม่มีสิทธิ์อนุมัติ MEMO'; end if;
+    new.memo_step := 0;
     if jsonb_array_length(coalesce(new.quotes, '[]')) > 0 then
       new.vendor := null;
       select x ->> 'vendor', (x ->> 'amount')::numeric into new.vendor, new.quotation_amount
         from jsonb_array_elements(new.quotes) x where coalesce((x ->> 'chosen')::boolean, false) limit 1;
       if new.vendor is null then raise exception 'เลือกใบเสนอราคาที่จะใช้'; end if;
+    end if;
+    -- วงเงิน: ตรวจเมื่อระบุระดับของผู้อนุมัติครบทุกคนแล้ว
+    select array_agg(u.memo_level) into lv from public.app_users u where u.email = any(new.memo_approvers);
+    need := case when coalesce(new.quotation_amount, 0) <= 5000 then 1 when new.quotation_amount <= 300000 then 2 when new.quotation_amount <= 1000000 then 3 else 4 end;
+    if array_position(lv, null) is null and (select max(x) from unnest(lv) x) < need then
+      raise exception 'วงเงิน % บาท ต้องมีผู้อนุมัติระดับ %', to_char(new.quotation_amount, 'FM999,999,999,990.00'), (array['ผจผ.','ผจส.','ผจฝ.','กจก. / รองกจก.'])[need];
     end if;
     if new.memo_doc is not null then
       new.memo_doc := new.memo_doc || jsonb_build_object('from', me, 'date', to_char(now() at time zone 'Asia/Bangkok', 'YYYY-MM-DD'));
@@ -443,8 +492,8 @@ create or replace function public.pmcal_done() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if new.status = 'closed' and old.status <> 'closed' and new.job_type = 'pmcal' then
-    if new.pmcal_kind = 'CAL' then update public.machines set cal_last_date = coalesce(new.end_at, now())::date where machine_no = new.machine_no;
-    else update public.machines set pm_last_date = coalesce(new.end_at, now())::date where machine_no = new.machine_no; end if;
+    if new.pmcal_kind = 'CAL' then update public.machines set cal_last_date = (coalesce(new.end_at, now()) at time zone 'Asia/Bangkok')::date where machine_no = new.machine_no;
+    else update public.machines set pm_last_date = (coalesce(new.end_at, now()) at time zone 'Asia/Bangkok')::date where machine_no = new.machine_no; end if;
   end if;
   return new;
 end $$;
@@ -483,7 +532,7 @@ begin
   iv := case p_kind when 'PM' then m.pm_interval_month when 'CAL' then m.cal_interval_month end;
   if last_d is null or coalesce(iv, 0) <= 0 then raise exception 'เครื่อง % ยังไม่มีแผน %', p_machine, p_kind; end if;
   due := (last_d + make_interval(months => iv))::date;
-  select id into jid from public.requests where machine_no = p_machine and job_type = 'pmcal' and pmcal_kind = p_kind and due_date = due;
+  select id into jid from public.requests where machine_no = p_machine and job_type = 'pmcal' and pmcal_kind = p_kind and due_date = due and status <> 'cancelled';
   if jid is not null then return jid; end if;
   perform set_config('capd.system', '1', true);
   insert into public.requests(machine_no, reporter, symptom, urgency, status, job_type, pmcal_kind, due_date, assignee, technician)
@@ -497,6 +546,7 @@ end $$;
 grant execute on function public.open_pmcal_job(text, text) to authenticated;
 
 -- เปิดใบงาน PM/CAL อัตโนมัติ (ทำงานในโหมดระบบ) · ปิดสวิตช์แล้วไม่เปิดให้
+-- ใบที่ยกเลิก: รอ 7 วัน ถ้ายังไม่มีใครเปิดใหม่ ระบบเปิดให้ (รอบนั้นจะได้ไม่หายไป)
 create or replace function public.ensure_pmcal_jobs() returns int
 language plpgsql security definer set search_path = public as $$
 declare n int := 0; r record; today date := (now() at time zone 'Asia/Bangkok')::date;
@@ -510,7 +560,8 @@ begin
     where m.status <> 'Inactive' and k.last_date is not null and coalesce(k.iv, 0) > 0
       and (k.last_date + make_interval(months => k.iv))::date <= today + 90
   loop
-    if not exists (select 1 from public.requests q where q.machine_no = r.machine_no and q.job_type = 'pmcal' and q.pmcal_kind = r.kind and q.due_date = r.due) then
+    if not exists (select 1 from public.requests q where q.machine_no = r.machine_no and q.job_type = 'pmcal' and q.pmcal_kind = r.kind and q.due_date = r.due
+                     and (q.status <> 'cancelled' or q.updated_at > now() - interval '7 days')) then
       insert into public.requests(machine_no, reporter, symptom, urgency, status, job_type, pmcal_kind, due_date, assignee, technician)
       values (r.machine_no, 'system', r.kind || ' ตามแผน ครบกำหนด ' || to_char(r.due, 'DD/MM/YY'),
               case when r.due - today <= 30 then 'Medium' else 'Low' end, 'quotation', 'pmcal', r.kind, r.due, r.responsibility, r.responsibility)
@@ -755,6 +806,46 @@ exception when check_violation then
 end $$;
 drop trigger if exists part_tx_apply on public.part_tx;
 create trigger part_tx_apply before insert on public.part_tx for each row execute function public.part_tx_apply();
+
+-- เบิกอะไหล่ตอนปิดงาน: ตัดยอดในรายการเดียวกับการปิดงาน (ปิดไม่สำเร็จ = ไม่ตัดยอด)
+create or replace function public.parts_issue_save() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare x jsonb;
+begin
+  if new.status <> 'closed' or new.parts_issue is null then return null; end if;
+  if tg_op = 'UPDATE' then if old.status = 'closed' then return null; end if; end if;
+  for x in select e from jsonb_array_elements(new.parts_issue) e loop
+    if coalesce((x ->> 'qty')::numeric, 0) <= 0 then raise exception 'จำนวนอะไหล่ที่เบิกต้องมากกว่า 0'; end if;
+    insert into public.part_tx(part_no, qty, kind, request_id, note) values (x ->> 'part_no', -(x ->> 'qty')::numeric, 'issue', new.id, 'เบิกใช้ตอนปิดงาน');
+  end loop;
+  return null;
+end $$;
+drop trigger if exists parts_issue_save on public.requests;
+create trigger parts_issue_save after insert or update on public.requests for each row execute function public.parts_issue_save();
+
+-- รับของจากคำขอซื้อ: อะไหล่ใหม่ + เข้าคลัง + ใบงาน บันทึกพร้อมกัน (สิทธิ์ตามผู้เรียก · trigger และ RLS เดิมตรวจทุกขั้น)
+-- p: {id, seen: รายการที่เห็นตอนเปิดหน้า, parts: [{part_no,name,unit,unit_price}], tx: [{part_no,qty,unit_price}], patch: {...}}
+create or replace function public.purchase_receive(p jsonb) returns void
+language plpgsql set search_path = public as $$
+declare q public.requests; c jsonb := p->'patch';
+begin
+  select * into q from public.requests where id = p->>'id' for update;
+  if not found then raise exception 'ไม่พบใบงาน'; end if;
+  if q.status <> 'po_vendor' or coalesce(q.items, '[]') is distinct from coalesce(p->'seen', '[]') then raise exception 'มีคนบันทึกรับของใบนี้ไปแล้ว รีเฟรชแล้วลองอีกครั้ง'; end if;
+  insert into public.spare_parts(part_no, name, unit, unit_price, machines, vendor)
+    select x->>'part_no', x->>'name', coalesce(x->>'unit', 'ชิ้น'), (x->>'unit_price')::numeric, case when q.machine_no is null then '{}'::text[] else array[q.machine_no] end, q.vendor
+      from jsonb_array_elements(coalesce(p->'parts', '[]')) x;
+  insert into public.part_tx(part_no, qty, kind, request_id, machine_no, unit_price, note)
+    select x->>'part_no', (x->>'qty')::numeric, 'receive', q.id, q.machine_no, (x->>'unit_price')::numeric, 'รับของจาก ' || q.id
+      from jsonb_array_elements(coalesce(p->'tx', '[]')) x;
+  update public.requests set items = c->'items', attachments = coalesce(c->'attachments', attachments), status = coalesce(c->>'status', status),
+      fix_detail = coalesce(c->>'fix_detail', fix_detail), parts_used = coalesce(c->>'parts_used', parts_used), cost_thb = coalesce((c->>'cost_thb')::numeric, cost_thb),
+      end_at = coalesce((c->>'end_at')::timestamptz, end_at), hold_reason = coalesce(c->>'hold_reason', hold_reason), hold_note = coalesce(c->>'hold_note', hold_note)
+    where id = q.id;
+  if not found then raise exception 'ไม่มีสิทธิ์บันทึกรับของใบนี้'; end if;
+end $$;
+revoke execute on function public.purchase_receive(jsonb) from public;
+grant execute on function public.purchase_receive(jsonb) to anon, authenticated;   -- anon ใช้ได้เฉพาะโหมดทดลอง (สิทธิ์ตารางคุมอยู่)
 
 create or replace function public.fds_for(p_machine text) returns text[]
 language sql stable security definer set search_path = public as $$

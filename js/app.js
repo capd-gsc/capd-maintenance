@@ -57,6 +57,7 @@ const holdPill = q => q.hold_reason ? `<span class="pill s-hold" title="${esc(q.
 // Direct Purchase MEMO (SC-F-0030)
 const MEMO_TO = 'ผู้จัดการ Application and Material Development';
 const AUTH = [[5000, 'ผจผ.'], [300000, 'ผจส.'], [1000000, 'ผจฝ.'], [Infinity, 'กจก. / รองกจก.']];
+const authNeed = amt => AUTH.findIndex(([lim]) => Number(amt || 0) <= lim) + 1;
 const authLevel = amt => AUTH.find(([lim]) => Number(amt || 0) <= lim)[1];
 const MREASON = ['เป็นการจัดหาเร่งด่วนเนื่องจาก', 'เป็นการจัดหาจากหน่วยราชการ หรือองค์กรของรัฐ/รัฐวิสาหกิจ', 'เป็นการจัดหาที่ต้องใช้ความรู้ความชำนาญพิเศษเฉพาะด้าน Technical', 'เหตุผลอื่นๆ'];
 const MMETHOD = [['nego', 'วิธีต่อรองราคา', '(อ้างอิงจากใบเสนอราคาเดิมหรือประวัติเก่าที่เคยสั่งซื้อ)'], ['compare', 'เปรียบเทียบราคา', '(มีการเปรียบเทียบราคาผู้ขายอย่างน้อย 2 ราย)'], ['special', 'ใช้วิธีพิเศษ', '']];
@@ -182,7 +183,7 @@ const userOpts = (list, sel, blank) => (blank ? `<option value="">${blank}</opti
 function jobType(q) {
   if (q.job_type === 'normal') return 'Normal · ' + (q.repair_unit || '-');
   if (q.job_type === 'special') return 'Special';
-  if (q.job_type === 'pmcal') return (q.pmcal_kind || 'PM/CAL') + ' (Special)';
+  if (q.job_type === 'pmcal') return (q.pmcal_kind || 'PM/CAL') + (q.in_house ? ' (ทำเอง)' : ' (Special)');
   if (q.job_type === 'purchase') return 'คำขอซื้อ';
   if (q.job_type === 'self_fix') return 'แก้ไขเอง';
   return 'รอพิจารณา';
@@ -259,7 +260,7 @@ function planList() {
     for (const [kind, last, iv] of [['PM', m.pm_last_date, m.pm_interval_month], ['CAL', m.cal_last_date, m.cal_interval_month]]) {
       if (!last || !iv) continue;
       const next = addMonths(last, iv);
-      out.push({ m, kind, last, iv, next, days: daysLeft(next), job: D.requests.find(q => q.job_type === 'pmcal' && q.machine_no === m.machine_no && q.pmcal_kind === kind && q.due_date === next) });
+      out.push({ m, kind, last, iv, next, days: daysLeft(next), job: D.requests.find(q => q.job_type === 'pmcal' && q.machine_no === m.machine_no && q.pmcal_kind === kind && q.due_date === next && q.status !== 'cancelled') });
     }
   }
   return out.sort((a, b) => a.days - b.days);
@@ -904,7 +905,7 @@ const VIEWS = {
     const mx = Math.max(1, ...stg.map(x => x[1]));
     const y = now.getFullYear(), pmc = D.requests.filter(q => q.job_type === 'pmcal' && (!q.machine_no || mset.has(q.machine_no)));
     const doneY = k => pmc.filter(q => q.pmcal_kind === k && q.status === 'closed' && new Date(q.end_at || q.updated_at).getFullYear() === y);
-    const kpi = k => { const dn = doneY(k), ok = dn.filter(q => !q.due_date || String(q.end_at || q.updated_at).slice(0, 10) <= q.due_date).length, pk = plan.filter(x => x.kind === k);
+    const kpi = k => { const dn = doneY(k), ok = dn.filter(q => !q.due_date || localDay(q.end_at || q.updated_at) <= q.due_date).length, pk = plan.filter(x => x.kind === k);
       return { k, done: dn.length, pct: dn.length ? Math.round(ok / dn.length * 100) : null, late: pk.filter(x => x.days < 0).length, soon: pk.filter(x => x.days >= 0 && x.days <= 30).length }; };
     // ครบกำหนดรายเดือน = งานที่ปิดแล้ว (ตาม due_date) + รอบที่ยังไม่ถึง (ต่อรอบตาม Interval จนสิ้นปี) · ทำแล้ว = ปิดงานในเดือนนั้น
     const due = Array(12).fill(0), done = Array(12).fill(0);
@@ -980,7 +981,7 @@ const VIEWS = {
       <td><label class="sr" for="pr${i}">บทบาท</label><select id="pr${i}" class="inp" data-rolesel="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${p.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
       <td><label class="sr" for="pf${i}">Foreman Day ดูแลประเภท</label>${fdSel('pf' + i, p.fd_type, p.role !== 'foreman_day')}</td>
       <td class="c"><label class="sr" for="pa${i}">ผู้ดูแลระบบ</label><input id="pa${i}" type="checkbox" ${p.is_admin ? 'checked' : ''}></td>
-      <td class="c"><label class="sr" for="pm${i}">อนุมัติ MEMO</label><input id="pm${i}" type="checkbox" ${p.memo_approver ? 'checked' : ''}></td>
+      <td class="c"><label class="sr" for="pm${i}">อนุมัติ MEMO</label><input id="pm${i}" type="checkbox" ${p.memo_approver ? 'checked' : ''}>${'memo_level' in p ? `<select id="pml${i}" class="inp lv-inp" aria-label="ระดับอนุมัติ"><option value="">ไม่ระบุระดับ</option>${AUTH.map(([, l], k) => `<option value="${k + 1}" ${p.memo_level === k + 1 ? 'selected' : ''}>${l}</option>`).join('')}</select>` : ''}</td>
       <td class="c"><label class="sr" for="pact${i}">ใช้งาน</label><input id="pact${i}" type="checkbox" ${p.active !== false ? 'checked' : ''}></td>${hasNotify ? `<td class="c"><label class="sr" for="pne${i}">รับอีเมลแจ้งเตือน</label><input id="pne${i}" type="checkbox" ${p.notify_email !== false ? 'checked' : ''}></td>` : ''}
       <td class="row-actions"><button class="btn sm" data-psave="${i}">บันทึก</button><button class="btn ghost sm" data-pdel="${esc(p.email)}">ลบ</button></td></tr>`).join('')}
     </tbody></table></div>
@@ -1129,6 +1130,9 @@ const stageOf = s => Object.keys(FST).find(k => FST[k].st.includes(s)) || (s ===
 const flowKind = q => q.job_type === 'pmcal' ? 'pmcal' : q.job_type === 'purchase' ? 'purchase' : 'repair';
 // สถานะที่ใบงานเข้าไปหลังบันทึกในประวัติ (ข้อความประวัติเขียนโดยหน้าเว็บนี้)
 function statusFromLog(a) {
+  if (/^Admin ส่งกลับให้ Foreman Day/.test(a)) return 'pending_fd';
+  if (/^เปลี่ยนช่องทางซ่อม/.test(a)) return /→ Special/.test(a) ? 'quotation' : 'wait_admin';
+  if (/^กลับไปขอราคาใหม่/.test(a)) return 'quotation';
   if (/^Foreman Day อนุมัติ/.test(a)) return /Normal/.test(a) ? 'wait_admin' : 'quotation';
   if (/^Foreman Day ไม่อนุมัติ/.test(a)) return 'returned';
   if (/^ส่งให้ Foreman Day อนุมัติอีกครั้ง/.test(a)) return 'pending_fd';
@@ -1214,7 +1218,7 @@ function jobFlow(q) {
     self_fix: [['เปิดใบงาน + แก้ไขเอง', ['closed']]],
     normal: [['FD อนุมัติ', ['pending_fd', 'returned']], ['Admin แจ้ง SAP / K2', ['wait_admin']], ['RMT / FM ซ่อม', ['ext_repair']]],
     special: [['FD อนุมัติ', ['pending_fd', 'returned']], ['ใบเสนอราคา / MEMO', ['quotation', 'memo_rejected']], ['Manager อนุมัติ', ['memo_approval']], ['PO / นัด Vendor', ['po_vendor']]],
-    pmcal: [['ใบเสนอราคา / MEMO', ['quotation', 'memo_rejected']], ['Manager อนุมัติ', ['memo_approval']], ['PO / นัด Vendor', ['po_vendor']]],
+    pmcal: q.in_house ? [['ทำเองในแผนก', ['quotation', 'memo_rejected', 'memo_approval', 'po_vendor']]] : [['ใบเสนอราคา / MEMO', ['quotation', 'memo_rejected']], ['Manager อนุมัติ', ['memo_approval']], ['PO / นัด Vendor', ['po_vendor']]],
     purchase: [['FD อนุมัติ', ['pending_fd', 'returned']], ['ใบเสนอราคา / MEMO', ['quotation', 'memo_rejected']], ['Manager อนุมัติ', ['memo_approval']], ['PO / รับของ', ['po_vendor']]],
     none: [['FD อนุมัติ', ['pending_fd', 'returned']], ['ดำเนินการ', []]]
   };
@@ -1274,9 +1278,9 @@ function memoChain(q) {
 
 /* ---------- action forms ---------- */
 function closeFields(p, q) {
-  const start = q?.down_since ? localInput(q.down_since) : q?.vendor_date ? q.vendor_date + 'T08:00' : q?.start_at ? localInput(q.start_at) : q ? localInput(q.created_at) : localInput(Date.now());
+  const own = p === 'ph', start = own ? '' : q?.down_since ? localInput(q.down_since) : q?.vendor_date ? q.vendor_date + 'T08:00' : q?.start_at ? localInput(q.start_at) : q ? localInput(q.created_at) : localInput(Date.now());
   return `<div class="form">
-    <div class="field full"><label for="${p}Fix">วิธีการแก้ไข *</label><textarea id="${p}Fix" class="inp" rows="2"></textarea></div>
+    <div class="field full"><label for="${p}Fix">${own ? 'สิ่งที่ทำ' : 'วิธีการแก้ไข'} *</label><textarea id="${p}Fix" class="inp" rows="2"></textarea></div>
     <div class="field"><label for="${p}Cause">สาเหตุ</label><input id="${p}Cause" class="inp"></div>
     <div class="field"><label for="${p}Parts">อะไหล่ที่ใช้</label><input id="${p}Parts" class="inp"></div>
     <div class="field"><label for="${p}Cost">ค่าใช้จ่าย (บาท)</label><input id="${p}Cost" class="inp" type="number" min="0" step="0.01" value="${q?.quotation_amount ?? 0}"></div>
@@ -1306,22 +1310,16 @@ function readIssues(p) {
   }
   return out;
 }
-async function issueParts(reqId, issues) {
-  for (const it of issues) {
-    const { error } = await sb.from('part_tx').insert({ part_no: it.part_no, qty: -it.qty, kind: 'issue', request_id: reqId, note: 'เบิกใช้ตอนปิดงาน' });
-    if (error) throw error;
-  }
-}
 const issueText = issues => issues.map(it => `${it.part_no} ${PT(it.part_no).name || ''} × ${qty(it.qty)}`).join(', ');
 const issueCost = issues => issues.reduce((a, it) => a + Number(PT(it.part_no).unit_price || 0) * it.qty, 0);
 function readClose(p) {
   const v = id => ($('#' + p + id)?.value || '').trim();
-  if (!v('Fix')) { toast('กรอกวิธีการแก้ไข'); return null; }
+  if (!v('Fix')) { toast(p === 'ph' ? 'กรอกสิ่งที่ทำ' : 'กรอกวิธีการแก้ไข'); return null; }
   const s = v('Start') ? new Date(v('Start')) : null, e = v('End') ? new Date(v('End')) : new Date();
   const mins = v('Down') !== '' ? parseInt(v('Down')) : s ? Math.max(0, Math.round((e - s) / 6e4)) : null;
   const issues = readIssues(p); if (!issues) return null;
   const used = [v('Parts'), issueText(issues)].filter(Boolean).join(', ');
-  return { fix_detail: v('Fix'), root_cause: v('Cause') || null, parts_used: used || null, cost_thb: (parseFloat(v('Cost')) || 0) + issueCost(issues), start_at: s ? s.toISOString() : null, end_at: e.toISOString(), downtime_min: mins, closed_by: S.me.email, status: 'closed', _issue: issues };
+  return { fix_detail: v('Fix'), root_cause: v('Cause') || null, parts_used: used || null, cost_thb: (parseFloat(v('Cost')) || 0) + issueCost(issues), start_at: s ? s.toISOString() : null, end_at: e.toISOString(), downtime_min: mins, closed_by: S.me.email, status: 'closed', ...(issues.length ? { parts_issue: issues } : {}) };
 }
 const box = (t, inner) => `<div class="box action"><h3>${t}</h3>${inner}</div>`;
 // ---------- ใบเสนอราคา (เทียบราคา 3 ใบ) + ฟอร์ม MEMO ----------
@@ -1370,7 +1368,7 @@ function memoFields(q) {
     <div class="field"><label for="mdPr">PR No. (ถ้ามี)</label><input id="mdPr" class="inp" value="${esc(md.pr)}"></div>`;
 }
 function memoForm(q) {
-  const apps = memoApprovers();
+  const apps = memoApprovers().filter(p => p.email !== S.me.email && p.email !== q.assignee);
   const sel = i => `<div class="field"><label for="mfApp${i}">App ${i + 1}${i === 0 ? ' *' : ''}</label><select id="mfApp${i}" class="inp">${userOpts(apps, q.memo_approvers[i], i === 0 ? '— เลือกผู้อนุมัติ —' : '— ไม่มี —')}</select></div>`;
   return `<div class="form">
     <div class="field full"><span class="flabel">ใบเสนอราคา (แนะนำ 3 ใบเพื่อเทียบราคา · เลือกใบที่จะใช้)</span>${quoteRows(q)}</div>
@@ -1378,7 +1376,7 @@ function memoForm(q) {
     <div class="field"><label for="qR">ถ้ามีน้อยกว่า 3 ใบ เพราะ</label><input id="qR" class="inp" value="${esc(q.quote_reason || '')}" placeholder="เช่น อะไหล่แท้มีตัวแทนเจ้าเดียว"></div>
     ${memoFields(q)}
     <div class="field"><label for="mfMemo">ไฟล์ MEMO ที่ลงนามแล้ว (ถ้ามี)</label><input id="mfMemo" class="inp" type="file" multiple></div>
-    <div class="field full"><span class="flabel">ผู้อนุมัติ MEMO ตามลำดับ</span><span class="hint">อนุมัติทีละคน App 1 → App 2 → App 3 · รายชื่อมาจากผู้ใช้ที่ผู้ดูแลระบบติ๊ก “อนุมัติ MEMO ได้”</span></div>
+    <div class="field full"><span class="flabel">ผู้อนุมัติ MEMO ตามลำดับ</span><span class="hint">อนุมัติทีละคน App 1 → App 2 → App 3 · รายชื่อมาจากผู้ใช้ที่ผู้ดูแลระบบติ๊ก “อนุมัติ MEMO ได้” · อนุมัติงานของตัวเองไม่ได้</span></div>
     ${sel(0)}${sel(1)}${sel(2)}
   </div>`;
 }
@@ -1401,7 +1399,7 @@ function readMemo() {
 function authHint() {
   const h = $('#authHint'); if (!h) return;
   const ci = +(document.querySelector('input[name=qC]:checked')?.value || 0), amt = parseFloat($('#qA' + ci)?.value);
-  h.innerHTML = isNaN(amt) ? '' : `ราคาที่เลือก ${num2(amt)} บาท · ตามอำนาจดำเนินการ GSC ต้องให้ <b>${authLevel(amt)}</b> อนุมัติ`;
+  h.innerHTML = isNaN(amt) ? '' : `ราคาที่เลือก ${num2(amt)} บาท · ตามอำนาจดำเนินการ GSC ต้องให้ <b>${authLevel(amt)}</b> อนุมัติ` + (() => { const ok = memoApprovers().filter(p => p.memo_level >= authNeed(amt)).map(p => esc(nm(p.email))); return ok.length ? ` · ผู้ที่ระดับถึง: ${ok.join(', ')}` : ' · ยังไม่ได้ระบุว่าใครมีระดับนี้ (ผู้ดูแลระบบตั้งในหน้าผู้ใช้และสิทธิ์)'; })();
 }
 function quoteTable(q) {
   const qs = q.quotes || []; if (!qs.length) return '';
@@ -1474,6 +1472,17 @@ function sapLaterBox(q) {
   return box(`Admin: ใส่เลขที่ ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} ภายหลัง (ซ่อมด่วนนอกเวลา)`, `<div class="form"><div class="field"><label for="slRef">เลขที่ใบแจ้งงาน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} *</label><input id="slRef" class="inp"></div></div>
     <div class="btns" style="margin-top:12px"><button class="btn ok" data-act="admin_ref">บันทึกเลขที่</button></div>`);
 }
+// Foreman Day เปลี่ยนช่องทางซ่อมในใบเดิม: RMT <-> FM หรือส่งต่อ Vendor
+function rerouteBox(q) {
+  if (!canFD(q.machine_no)) return '';
+  const other = q.repair_unit === 'FM' ? 'RMT' : 'FM';
+  return box('เปลี่ยนช่องทางซ่อม', `<p class="sub" style="margin-top:0">ใช้เมื่อ ${esc(q.repair_unit)} ซ่อมไม่ได้ หรือเลือกหน่วยซ่อมผิด · ทำต่อในใบงานเดิม</p><div class="choice">
+      <label><input type="radio" name="rrTo" value="special" checked> <b>Special</b> · ให้ Vendor ซ่อม (ใบเสนอราคา → MEMO → PO)</label>
+      <label><input type="radio" name="rrTo" value="${other}"> <b>Normal · ${other}</b> · Admin แจ้งผ่าน ${other === 'FM' ? 'K2' : 'SAP'}</label></div>
+    <div class="form" style="margin-top:10px"><div class="field"><label for="rrWho">ผู้รับผิดชอบงาน Special</label><select id="rrWho" class="inp">${userOpts([S.me, ...usersBy('member', 'foreman_day').filter(u => u.email !== S.me.email)], S.me.email)}</select></div>
+      <div class="field"><label for="rrNote">เหตุผล *</label><input id="rrNote" class="inp" placeholder="เช่น ไม่มีอะไหล่ ต้องให้ผู้ผลิตซ่อม"></div></div>
+    <div class="btns" style="margin-top:12px"><button class="btn warn" data-act="reroute">เปลี่ยนช่องทางซ่อม</button></div>`);
+}
 function actions(q) {
   if (!OPEN(q.status)) return sapLaterBox(q);
   const me = S.me.email, mine = isMine(q) || isAdmin();
@@ -1482,6 +1491,7 @@ function actions(q) {
       <div class="choice"><label><input type="radio" name="ntUnit" value="RMT" checked> <b>RMT</b> · แจ้ง SAP ภายหลัง</label><label><input type="radio" name="ntUnit" value="FM"> <b>FM</b> · แจ้ง K2 ภายหลัง</label></div>
       <div class="form" style="margin-top:10px"><div class="field full"><label for="ntNote">ติดต่อช่าง / หมายเหตุ</label><input id="ntNote" class="inp" placeholder="เช่น โทรแจ้งช่าง RMT กะดึก คุณ…"></div></div>
       <div class="btns" style="margin-top:12px"><button class="btn ok" data-act="night_approve">อนุมัติซ่อมด่วน</button></div>`);
+  const back = q.return_note ? `<div class="note" style="margin-bottom:10px">${esc(q.return_note)}</div>` : '';
   switch (q.status) {
     case 'pending_fd':
       if (!canFD(q.machine_no)) return canNightApprove(q) ? nightBox() : waitNote();
@@ -1489,7 +1499,7 @@ function actions(q) {
           <div class="field"><label for="apAssignee">ผู้รับผิดชอบ (ขอใบเสนอราคา / MEMO / รับของ)</label><select id="apAssignee" class="inp">${userOpts([S.me, ...usersBy('member', 'foreman_day').filter(u => u.email !== me)], q.reporter === me || !activeUsers().some(u => u.email === q.reporter && ['member', 'foreman_day'].includes(u.role)) ? me : q.reporter)}</select></div>
           <div class="field"><label for="apNote">หมายเหตุ (ต้องกรอกถ้าไม่อนุมัติ)</label><input id="apNote" class="inp"></div></div>
         <div class="btns" style="margin-top:12px"><button class="btn ok" data-act="fd_approve">อนุมัติคำขอซื้อ</button><button class="btn bad" data-act="fd_reject">ไม่อนุมัติ · ส่งกลับ</button></div>`);
-      return box('Foreman Day: อนุมัติซ่อม' + (!fdsFor(q.machine_no).includes(me) && fdsFor(q.machine_no).length ? ' <span class="sub">(แทน ' + esc(fdsFor(q.machine_no).map(nm).join(', ')) + ')</span>' : ''), `<div class="choice">
+      return box('Foreman Day: อนุมัติซ่อม' + (!fdsFor(q.machine_no).includes(me) && fdsFor(q.machine_no).length ? ' <span class="sub">(แทน ' + esc(fdsFor(q.machine_no).map(nm).join(', ')) + ')</span>' : ''), (q.approved_at ? back : '') + `<div class="choice">
         <label><input type="radio" name="apType" value="RMT" checked> <b>Normal · RMT</b> · Admin แจ้งซ่อมผ่าน SAP</label>
         <label><input type="radio" name="apType" value="FM"> <b>Normal · FM</b> · Admin แจ้งซ่อมผ่าน K2</label>
         <label><input type="radio" name="apType" value="special"> <b>Special</b> · ขอใบเสนอราคา Vendor → MEMO → Manager App → PO</label></div>
@@ -1501,6 +1511,9 @@ function actions(q) {
         <div class="btns" style="margin-top:12px"><button class="btn ok" data-act="fd_approve">อนุมัติซ่อม</button><button class="btn bad" data-act="fd_reject">ไม่อนุมัติ · ส่งกลับ</button></div>`) + (canNightApprove(q) ? nightBox() : '');
     case 'returned':
       if (!(q.reporter === me || isAdmin() || is('foreman_shift', 'foreman_day'))) return waitNote();
+      if (q.job_type === 'purchase') return box('คำขอซื้อถูกส่งกลับ: แก้แล้วส่งใหม่', `<p class="sub" style="margin-top:0">เหตุผล: ${esc(q.return_note || '-')}</p>
+        ${itemRows(q.items || [])}<div class="field" style="margin-top:10px"><label for="prWhy">เหตุผลที่ขอซื้อ *</label><input id="prWhy" class="inp" value="${esc(buyWhy(q))}"></div>
+        <div class="btns" style="margin-top:12px"><button class="btn" data-act="buy_resend">ส่งให้ Foreman Day อนุมัติอีกครั้ง</button></div>`);
       return box('ใบงานถูกส่งกลับ: ลองแก้ไขอีกครั้ง', `<p class="sub" style="margin-top:0">เหตุผล: ${esc(q.return_note || '-')}</p>
         <div class="choice"><label><input type="radio" name="rtMode" value="resubmit" checked> แก้ไขเองไม่ได้ · ส่งให้ Foreman Day อนุมัติอีกครั้ง</label><label><input type="radio" name="rtMode" value="self"> แก้ไขเองได้แล้ว · บันทึกและปิดงาน</label></div>
         <div id="rtResubmit" class="form" style="margin-top:10px">
@@ -1510,18 +1523,20 @@ function actions(q) {
         <div id="rtSelf" hidden style="margin-top:10px">${closeFields('rt', q)}</div>
         <div class="btns" style="margin-top:12px"><button class="btn" data-act="returned_go">บันทึก</button></div>`);
     case 'wait_admin':
-      if (!isSap()) return waitNote();
+      if (!isSap()) return waitNote() + rerouteBox(q);
       return box(`Admin: แจ้งซ่อม ${esc(q.repair_unit)} ผ่าน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'}`, `<div class="form">
         <div class="field"><label for="exRef">เลขที่ใบแจ้งงาน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} *</label><input id="exRef" class="inp"></div>
         <div class="field"><label for="exFiles">ภาพถ่าย / หลักฐานการแจ้ง</label><input id="exFiles" class="inp" type="file" multiple></div></div>
-        <div class="btns" style="margin-top:12px"><button class="btn ok" data-act="admin_report">บันทึกการแจ้งซ่อม</button></div>`);
+        <div class="btns" style="margin-top:12px"><button class="btn ok" data-act="admin_report">บันทึกการแจ้งซ่อม</button></div>`) + box('ส่งกลับ Foreman Day', `<p class="sub" style="margin-top:0">ใช้เมื่อแจ้งไม่ได้ หรือ Foreman Day เลือกหน่วยซ่อมผิด</p><div class="field"><label for="sbNote">เหตุผลที่ส่งกลับ *</label><input id="sbNote" class="inp"></div>
+        <div class="btns" style="margin-top:10px"><button class="btn bad" data-act="admin_back">ส่งกลับให้ Foreman Day เลือกใหม่</button></div>`) + rerouteBox(q);
     case 'ext_repair':
       if (!canFD(q.machine_no)) return sapLaterBox(q) || waitNote();
-      return sapLaterBox(q) + box(`Foreman Day: สรุปผลการซ่อมของ ${esc(q.repair_unit)} แล้วปิดงาน`, closeFields('ex', q) + `<div class="btns" style="margin-top:12px"><button class="btn ok" data-act="close_ext">สรุปและปิดงาน</button></div>`);
+      return sapLaterBox(q) + box(`Foreman Day: สรุปผลการซ่อมของ ${esc(q.repair_unit)} แล้วปิดงาน`, closeFields('ex', q) + `<div class="btns" style="margin-top:12px"><button class="btn ok" data-act="close_ext">สรุปและปิดงาน</button></div>`) + rerouteBox(q);
     case 'quotation': case 'memo_rejected':
       if (!(mine || is('foreman_day'))) return waitNote();
       return (q.job_type === 'pmcal' && !q.action_at ? box('เริ่มดำเนินการ PM/CAL', `<p class="sub" style="margin-top:0">กดเมื่อเริ่มขอใบเสนอราคาจาก Vendor แล้ว ระบบจะหยุดส่งอีเมลเตือน</p><div class="btns"><button class="btn warn" data-act="pm_action">เริ่มดำเนินการแล้ว</button></div>`) : '')
-        + box(q.status === 'memo_rejected' ? 'แก้ไข MEMO แล้วส่งอนุมัติใหม่' : 'ใบเสนอราคา และออก MEMO', (q.status === 'memo_rejected' ? `<p class="u-Critical" style="margin-top:0">MEMO ไม่อนุมัติ: ${esc(q.return_note || '-')}</p>` : '') + memoForm(q) + `<div class="btns" style="margin-top:12px"><button class="btn ghost" id="memoPrev" type="button">ดูตัวอย่าง MEMO</button><button class="btn ghost" data-act="memo_draft">บันทึกร่าง</button><button class="btn ok" data-act="memo_submit">ส่ง MEMO ให้ Manager อนุมัติ</button></div>`);
+        + (q.job_type === 'pmcal' && q.pmcal_kind === 'PM' ? box('ทำ PM เองในแผนก', `<p class="sub" style="margin-top:0">ไม่ต้องทำ MEMO และ PO · บันทึกสิ่งที่ทำแล้วปิดงานได้เลย</p>${closeFields('ph', q)}<div class="btns" style="margin-top:12px"><button class="btn ok" data-act="close_inhouse">บันทึกและปิดงาน PM</button></div>`) : '')
+        + box(q.status === 'memo_rejected' ? 'แก้ไข MEMO แล้วส่งอนุมัติใหม่' : 'ใบเสนอราคา และออก MEMO', (q.status === 'memo_rejected' ? `<p class="u-Critical" style="margin-top:0">MEMO ไม่อนุมัติ: ${esc(q.return_note || '-')}</p>` : back) + memoForm(q) + `<div class="btns" style="margin-top:12px"><button class="btn ghost" id="memoPrev" type="button">ดูตัวอย่าง MEMO</button><button class="btn ghost" data-act="memo_draft">บันทึกร่าง</button><button class="btn ok" data-act="memo_submit">ส่ง MEMO ให้ Manager อนุมัติ</button></div>`);
     case 'memo_approval': {
       const cur = q.memo_approvers[q.memo_step];
       if (cur !== me) return waitNote();
@@ -1542,6 +1557,8 @@ function actions(q) {
         const certField = needCert ? `<div class="field full cert-f"><label for="pvCert">ใบ Certificate การสอบเทียบ ${hasCert ? '(แนบไว้แล้ว · แนบเพิ่มได้)' : '*'}</label><input id="pvCert" class="inp" type="file" accept=".pdf,image/*" multiple><span class="hint">ไฟล์ PDF หรือรูปถ่ายใบ Certificate จาก Vendor · บังคับสำหรับงาน CAL</span></div>` : '';
         html += box('สรุปผลก่อนปิดงาน', q.po_no ? closeFields('pv', q) + certField + (needCert && D.hasCal ? `<p class="cr-h">ผลสอบเทียบ</p>${calFields(q.machine_no, q)}` : '') + `<div class="btns" style="margin-top:12px"><button class="btn ok" data-act="close_special">สรุปและปิดงาน</button></div>` : '<div class="note">ปิดงานได้หลังจาก Admin บันทึกเลขที่ PO แล้ว</div>');
       }
+      if ((q.assignee === me || canFD(q.machine_no) || isAdmin()) && !(q.items || []).some(x => Number(x.recv) > 0)) html += box('Vendor ทำงานให้ไม่ได้', `<p class="sub" style="margin-top:0">กลับไปขั้นใบเสนอราคา ต้องส่ง MEMO อนุมัติใหม่${q.po_no ? ' · แจ้ง Admin ยกเลิก PO ' + esc(q.po_no) + ' ในระบบจัดซื้อด้วย' : ''}</p>
+        <div class="field"><label for="vcNote">เหตุผล *</label><input id="vcNote" class="inp" placeholder="เช่น Vendor ส่งของไม่ได้"></div><div class="btns" style="margin-top:10px"><button class="btn bad" data-act="vendor_cancel">กลับไปขอราคาใหม่</button></div>`);
       return html || waitNote();
     }
   }
@@ -1587,15 +1604,8 @@ async function receiveAndClose(q) {
   $$('[data-act]').forEach(b => b.disabled = true);
   try {
     const price = items.length === 1 && q.quotation_amount && Number(items[0].qty) ? Math.round(Number(q.quotation_amount) / Number(items[0].qty) * 100) / 100 : null;
-    for (const x of items) if (x.newPart) {
-      const { error } = await sb.from('spare_parts').insert({ part_no: x.part_no, name: x.name, unit: x.unit || 'ชิ้น', unit_price: price, machines: q.machine_no ? [q.machine_no] : [], vendor: q.vendor || null });
-      if (error) throw error;
-    }
-    for (const x of items) if (x.part_no && x.now > 0) {
-      const { error } = await sb.from('part_tx').insert({ part_no: x.part_no, qty: x.now, kind: 'receive', request_id: q.id, machine_no: q.machine_no || null, unit_price: price, note: 'รับของจาก ' + q.id });
-      if (error) throw error;
-      x.stocked = true;
-    }
+    const parts = items.filter(x => x.newPart).map(x => ({ part_no: x.part_no, name: x.name, unit: x.unit || 'ชิ้น', unit_price: price }));
+    const tx = items.filter(x => x.part_no && x.now > 0).map(x => { x.stocked = true; return { part_no: x.part_no, qty: x.now, unit_price: price }; });
     items.forEach(x => { x.recv = Math.round((Number(x.recv || 0) + x.now) * 1000) / 1000; });
     const rest = items.filter(x => left(x) > 0), done = !rest.length || force;
     const txt = items.filter(x => x.now > 0).map(x => `${x.name} × ${qty(x.now)}${x.stocked && x.part_no ? ' (เข้าคลัง ' + x.part_no + ')' : ''}`).join(', ');
@@ -1607,39 +1617,49 @@ async function receiveAndClose(q) {
     const patch = done
       ? { status: 'closed', items: clean, fix_detail: 'รับของ: ' + all + (rest.length ? ' · ไม่รอส่วนที่เหลือ: ' + restTxt : '') + (note ? ' · ' + note : ''), parts_used: all, cost_thb: Number(q.quotation_amount || 0), end_at: new Date().toISOString(), attachments: [...(q.attachments || []), ...files] }
       : { items: clean, hold_reason: 'รอ Vendor / ผู้รับเหมา', hold_note: 'รับของบางส่วนแล้ว ค้าง ' + restTxt + (note ? ' · ' + note : ''), attachments: [...(q.attachments || []), ...files] };
-    const { error } = await sb.from('requests').update(patch).eq('id', q.id);
+    const { error } = await sb.rpc('purchase_receive', { p: { id: q.id, seen: q.items || [], parts, tx, patch } });
     if (error) throw error;
     await addLog(q.id, (done ? 'รับของและปิดคำขอซื้อ' : 'รับของบางส่วน') + (txt ? ' · ' + txt : '') + (!done ? ' · ค้าง ' + restTxt : rest.length ? ' · ไม่รอส่วนที่เหลือ ' + restTxt : '') + (newParts.length ? ' · เพิ่มอะไหล่ใหม่ ' + newParts.join(', ') : ''));
     toast(done ? 'รับของและปิดคำขอซื้อแล้ว' : 'บันทึกรับของบางส่วนแล้ว · ค้าง ' + restTxt); await loadAll(); openDetail(q.id, false);
   } catch (e) { $$('[data-act]').forEach(b => b.disabled = false); fail(e); }
 }
+// ตารางรายการขอซื้อ (ใช้ทั้งตอนเปิดคำขอ และแก้หลังถูกส่งกลับ)
+const itemRows = rows => `<datalist id="plist">${D.parts.map(x => `<option value="${esc(x.part_no)}">${esc(x.name)} · คงเหลือ ${qty(x.stock)}</option>`).join('')}</datalist><div class="tbl-wrap" style="margin-top:12px"><table class="qtbl"><thead><tr><th>Part no (ถ้ามี)</th><th>ชื่อรายการ *</th><th>จำนวน *</th><th>หน่วย</th></tr></thead><tbody id="prRows">${[0, 1, 2, 3, 4].map(i => { const x = rows[i] || {}, pt = PT(x.part_no); return `<tr>
+      <td><input id="prPn${i}" class="inp" list="plist" value="${esc(x.part_no || '')}" aria-label="Part no รายการที่ ${i + 1}"></td><td><input id="prNm${i}" class="inp" value="${esc(x.name || pt.name || '')}" aria-label="ชื่อรายการที่ ${i + 1}"></td>
+      <td><input id="prQ${i}" class="inp" type="number" min="0" step="any" value="${x.qty ?? ''}" aria-label="จำนวนรายการที่ ${i + 1}" style="width:90px"></td><td><input id="prU${i}" class="inp" value="${esc(x.unit || pt.unit || '')}" aria-label="หน่วยรายการที่ ${i + 1}" style="width:80px"></td></tr>`; }).join('')}</tbody></table></div>`;
+function itemBind() {
+  [0, 1, 2, 3, 4].forEach(i => { $('#prPn' + i).onchange = () => { const pt = PT($('#prPn' + i).value.trim()); if (pt.part_no) { if (!$('#prNm' + i).value) $('#prNm' + i).value = pt.name; if (!$('#prU' + i).value) $('#prU' + i).value = pt.unit; } }; });
+}
+function readItems() {
+  const items = [];
+  for (const i of [0, 1, 2, 3, 4]) {
+    const pn = $('#prPn' + i).value.trim(), name = $('#prNm' + i).value.trim(), n = parseFloat($('#prQ' + i).value);
+    if (!pn && !name) continue;
+    if (pn && !PT(pn).part_no) return void toast('ไม่พบ Part no ' + pn + ' (ถ้าเป็นของใหม่ เว้นช่อง Part no ไว้)');
+    if (!name || !(n > 0)) return void toast(`รายการที่ ${i + 1}: ใส่ชื่อและจำนวน`);
+    items.push({ part_no: pn || null, name, qty: n, unit: $('#prU' + i).value.trim() || PT(pn).unit || 'ชิ้น' });
+  }
+  if (!items.length) return void toast('ใส่รายการที่ขอซื้ออย่างน้อย 1 รายการ');
+  return items;
+}
+const buyText = (items, why) => 'ขอซื้อ: ' + items.map(x => `${x.name} × ${qty(x.qty)}`).join(', ') + ' · ' + why;
+const buyWhy = q => { const h = buyText(q.items || [], ''); return String(q.symptom || '').startsWith(h) ? q.symptom.slice(h.length) : q.symptom || ''; };
 function purchaseForm(prefill = []) {
   const rows = prefill.length ? prefill : [{}];
   const ms = D.machines.filter(m => m.status !== 'Inactive');
   modal(`<h2>คำขอซื้อ</h2><p class="sub" style="margin-top:0">ส่งให้ Foreman Day อนุมัติ แล้วต่อด้วยใบเสนอราคา / MEMO / PO / รับของเข้าคลัง</p>
-    <datalist id="plist">${D.parts.map(x => `<option value="${esc(x.part_no)}">${esc(x.name)} · คงเหลือ ${qty(x.stock)}</option>`).join('')}</datalist>
     <div class="form"><div class="field"><label for="prMachine">ใช้กับเครื่อง</label><select id="prMachine" class="inp"><option value="">— ไม่ระบุ (ใช้ทั่วไป) —</option>${ms.map(m => `<option value="${esc(m.machine_no)}" ${prefill[0] && (PT(prefill[0].part_no).machines || [])[0] === m.machine_no ? 'selected' : ''}>${esc(m.machine_no)} · ${esc(m.machine_name)}</option>`).join('')}</select></div>
     <div class="field full"><span class="flabel">ความเร่งด่วน *</span>${urgPick('prUrg', false)}</div>
     <div class="field full"><label for="prWhy">เหตุผลที่ขอซื้อ *</label><input id="prWhy" class="inp" value="${prefill.length ? 'เติม Stock อะไหล่ที่ต่ำกว่า Min' : ''}"></div></div>
-    <div class="tbl-wrap" style="margin-top:12px"><table class="qtbl"><thead><tr><th>Part no (ถ้ามี)</th><th>ชื่อรายการ *</th><th>จำนวน *</th><th>หน่วย</th></tr></thead><tbody id="prRows">${[0, 1, 2, 3, 4].map(i => { const x = rows[i] || {}, pt = PT(x.part_no); return `<tr>
-      <td><input id="prPn${i}" class="inp" list="plist" value="${esc(x.part_no || '')}" aria-label="Part no รายการที่ ${i + 1}"></td><td><input id="prNm${i}" class="inp" value="${esc(x.name || pt.name || '')}" aria-label="ชื่อรายการที่ ${i + 1}"></td>
-      <td><input id="prQ${i}" class="inp" type="number" min="0" step="any" value="${x.qty ?? ''}" aria-label="จำนวนรายการที่ ${i + 1}" style="width:90px"></td><td><input id="prU${i}" class="inp" value="${esc(x.unit || pt.unit || '')}" aria-label="หน่วยรายการที่ ${i + 1}" style="width:80px"></td></tr>`; }).join('')}</tbody></table></div>
+    ${itemRows(rows)}
     <div class="btns" style="margin-top:14px"><button class="btn" id="prGo">ส่งคำขอซื้อ</button><button class="btn ghost" data-close>ยกเลิก</button></div>`);
-  [0, 1, 2, 3, 4].forEach(i => { $('#prPn' + i).onchange = () => { const pt = PT($('#prPn' + i).value.trim()); if (pt.part_no) { if (!$('#prNm' + i).value) $('#prNm' + i).value = pt.name; if (!$('#prU' + i).value) $('#prU' + i).value = pt.unit; } }; });
+  itemBind();
   $('#prGo').onclick = async () => {
-    const items = [];
-    for (const i of [0, 1, 2, 3, 4]) {
-      const pn = $('#prPn' + i).value.trim(), name = $('#prNm' + i).value.trim(), n = parseFloat($('#prQ' + i).value);
-      if (!pn && !name) continue;
-      if (pn && !PT(pn).part_no) return toast('ไม่พบ Part no ' + pn + ' (ถ้าเป็นของใหม่ เว้นช่อง Part no ไว้)');
-      if (!name || !(n > 0)) return toast(`รายการที่ ${i + 1}: ใส่ชื่อและจำนวน`);
-      items.push({ part_no: pn || null, name, qty: n, unit: $('#prU' + i).value.trim() || PT(pn).unit || 'ชิ้น' });
-    }
-    if (!items.length) return toast('ใส่รายการที่ขอซื้ออย่างน้อย 1 รายการ');
+    const items = readItems(); if (!items) return;
     const why = $('#prWhy').value.trim(); if (!why) return toast('ใส่เหตุผลที่ขอซื้อ');
     if (!pickedUrg('prUrg')) return toast('เลือกความเร่งด่วน');
     $('#prGo').disabled = true;
-    const { data, error } = await sb.from('requests').insert({ machine_no: $('#prMachine').value || null, reporter: S.me.email, job_type: 'purchase', status: 'pending_fd', items, urgency: document.querySelector('input[name=prUrg]:checked').value, symptom: 'ขอซื้อ: ' + items.map(x => `${x.name} × ${qty(x.qty)}`).join(', ') + ' · ' + why }).select().single();
+    const { data, error } = await sb.from('requests').insert({ machine_no: $('#prMachine').value || null, reporter: S.me.email, job_type: 'purchase', status: 'pending_fd', items, urgency: document.querySelector('input[name=prUrg]:checked').value, symptom: buyText(items, why) }).select().single();
     if (error) { $('#prGo').disabled = false; return fail(error); }
     await addLog(data.id, 'เปิดคำขอซื้อ ' + items.length + ' รายการ ส่ง Foreman Day อนุมัติ');
     closeModal(); toast(data.id + ' ส่งคำขอซื้อแล้ว'); await loadAll(); openDetail(data.id);
@@ -1823,6 +1843,7 @@ function vendorLink(no) {
 
 /* ---------- Dashboard: ถัดไป · หน้าปัด · ตัวเลขนับขึ้น · ปฏิทินรายสัปดาห์ ---------- */
 const reduceMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
+const localDay = v => { const d = new Date(v); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 // รายการที่ใกล้ถึง: PM/CAL ใน 60 วัน (หรือเกินแล้ว) + วันนัด Vendor ของใบงานที่ยังเปิด · เรียงตามวัน
 function nextUp() {
@@ -2025,6 +2046,26 @@ async function act(a) {
         if (!v('exRef')) return toast('กรอกเลขที่ใบแจ้งงาน');
         patch = { status: 'ext_repair', external_ref: v('exRef'), attachments: [...(q.attachments || []), ...await uploadFiles(q.id, 'external', filesOf('exFiles'))] };
         log = `Admin แจ้งซ่อม ${q.repair_unit} ผ่าน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} เลขที่ ${v('exRef')}`; msg = 'บันทึกการแจ้งซ่อมแล้ว'; break;
+      case 'admin_back':
+        if (!v('sbNote')) return toast('กรอกเหตุผลที่ส่งกลับ');
+        patch = { status: 'pending_fd', job_type: null, repair_unit: null, return_note: 'Admin ส่งกลับ: ' + v('sbNote') }; log = 'Admin ส่งกลับให้ Foreman Day เลือกใหม่ · ' + v('sbNote'); msg = 'ส่งกลับแล้ว'; break;
+      case 'reroute': {
+        const to = document.querySelector('input[name=rrTo]:checked').value, why = v('rrNote'), was = q.repair_unit + (q.external_ref ? ' ' + q.external_ref : '');
+        if (!why) return toast('กรอกเหตุผลที่เปลี่ยน');
+        patch = to === 'special' ? { status: 'quotation', job_type: 'special', assignee: v('rrWho') || me, return_note: `เดิมส่ง ${was}: ${why}` } : { status: 'wait_admin', repair_unit: to, ...(q.status === 'ext_repair' ? { external_ref: null } : {}) };
+        log = `เปลี่ยนช่องทางซ่อม ${was} → ${to === 'special' ? 'Special · ผู้รับผิดชอบ ' + nm(patch.assignee) : 'Normal ' + to} · ${why}`; msg = 'เปลี่ยนช่องทางซ่อมแล้ว'; break;
+      }
+      case 'vendor_cancel':
+        if (!v('vcNote')) return toast('กรอกเหตุผล');
+        patch = { status: 'quotation', return_note: `${q.vendor || 'Vendor'} ทำไม่ได้${q.po_no ? ' (PO ' + q.po_no + ')' : ''}: ${v('vcNote')}` }; log = `กลับไปขอราคาใหม่ · ${patch.return_note}`; msg = 'กลับไปขั้นใบเสนอราคาแล้ว'; break;
+      case 'buy_resend': {
+        const items = readItems(); if (!items) return; const why = v('prWhy'); if (!why) return toast('ใส่เหตุผลที่ขอซื้อ');
+        patch = { status: 'pending_fd', items, symptom: buyText(items, why) }; log = 'ส่งให้ Foreman Day อนุมัติอีกครั้ง · ' + items.map(x => `${x.name} × ${qty(x.qty)}`).join(', '); msg = 'ส่งอนุมัติแล้ว'; break;
+      }
+      case 'close_inhouse':
+        patch = readClose('ph'); if (!patch) return;
+        patch.in_house = true; patch.attachments = [...(q.attachments || []), ...await uploadFiles(q.id, 'close', filesOf('phFiles'))];
+        log = 'ทำ PM เองในแผนก · ปิดงาน · ' + patch.fix_detail + ' · อัปเดต PM ล่าสุดของเครื่องอัตโนมัติ'; msg = 'ปิดงาน PM แล้ว'; break;
       case 'close_ext': case 'close_special': {
         const pre = a === 'close_ext' ? 'ex' : 'pv';
         patch = readClose(pre); if (!patch) return;
@@ -2060,6 +2101,8 @@ async function act(a) {
           if (!memoNo) return toast('กรอกเลขที่ MEMO');
           if (!apps.length) return toast('เลือกผู้อนุมัติ App 1');
           if (new Set(apps).size !== apps.length) return toast('ผู้อนุมัติซ้ำกัน');
+          const lvs = apps.map(e => D.profiles.find(p => p.email === e)?.memo_level);
+          if (lvs.every(Boolean) && Math.max(...lvs) < authNeed(ch.amount)) return toast(`วงเงิน ${num2(ch.amount)} บาท ต้องมีผู้อนุมัติระดับ ${authLevel(ch.amount)}`);
         }
         $$('[data-act]').forEach(b => b.disabled = true);
         const added = [];
@@ -2095,16 +2138,17 @@ async function act(a) {
     }
   } catch (e) { return fail(e); }
   $$('[data-act]').forEach(b => b.disabled = true);
-  const issues = patch._issue || []; delete patch._issue;
-  if (issues.length) { try { await issueParts(q.id, issues); log += ' · เบิกอะไหล่ ' + issueText(issues); } catch (e) { $$('[data-act]').forEach(b => b.disabled = false); return fail(e); } }
+  if (patch.parts_issue) log += ' · เบิกอะไหล่ ' + issueText(patch.parts_issue);
   const { error } = await sb.from('requests').update(patch).eq('id', q.id);
   if (error) { $$('[data-act]').forEach(b => b.disabled = false); return fail(error); }
   await addLog(q.id, log);
   toast(msg);
+  S.tab.act = null;   // ขั้นใหม่เริ่มที่แท็บแรก
   await loadAll(); openDetail(q.id, false);
 }
 
 async function openDetail(id, scroll = true) {
+  if (S.sel !== id) S.tab.act = null;
   S.sel = id; S.view = 'detail';
   const q = D.requests.find(x => x.id === id);
   if (!q) { render(); return; }
@@ -3173,9 +3217,12 @@ const calRanges = () => { try { return JSON.parse(localStorage.getItem('capd-cal
 // ค่าเริ่มต้นของ Tag จากข้อมูลเครื่อง + ใบงาน PM/CAL ที่ปิดล่าสุด (แก้ได้ก่อนพิมพ์)
 function tagData(m, kind, q) {
   const last = kind === 'PM' ? m.pm_last_date : m.cal_last_date, iv = kind === 'PM' ? m.pm_interval_month : m.cal_interval_month;
-  q = q || D.requests.filter(x => x.job_type === 'pmcal' && x.machine_no === m.machine_no && x.pmcal_kind === kind && x.status === 'closed').sort((a, b) => String(b.end_at).localeCompare(String(a.end_at)))[0];
-  const date = (q?.end_at ? String(q.end_at).slice(0, 10) : '') || last || todayIso();
-  return { no: m.machine_no, name: m.machine_name || '', kind, iv: iv || '', date, by: q ? (q.vendor || nm(q.closed_by)) : '', resp: m.responsibility ? nm(m.responsibility).split(' ')[0] : '', appr: q?.approved_by ? nm(q.approved_by) : '', range: calRanges()[m.machine_no] || '' };
+  const jobQ = !!q; q = q || D.requests.filter(x => x.job_type === 'pmcal' && x.machine_no === m.machine_no && x.pmcal_kind === kind && x.status === 'closed').sort((a, b) => String(b.end_at).localeCompare(String(a.end_at)))[0];
+  // วันที่บน Tag: CAL = วันที่สอบเทียบตามใบ Certificate (ไม่ใช่วันที่ปิดใบงาน) · PM = วันที่ทำเสร็จ (เวลาไทย) · ไม่ได้พิมพ์จากใบงาน = วันล่าสุดในแผน
+  const res = kind === 'CAL' ? calOf(m.machine_no).find(x => q && jobQ ? x.request_id === q.id : x.cal_date === last) : null;
+  const jd = q?.end_at ? localDay(q.end_at) : '', date = (jobQ ? res?.cal_date || jd : last || jd) || todayIso();
+  if (!jobQ && q && (res ? res.request_id !== q.id : Math.abs(new Date(jd) - new Date(date)) > 864e5)) q = null;   // ใบงานเก่ากว่าครั้งล่าสุด
+  return { no: m.machine_no, name: m.machine_name || '', kind, iv: iv || '', date, by: q ? (q.vendor || res?.lab || nm(q.closed_by)) : res?.lab || '', resp: m.responsibility ? nm(m.responsibility).split(' ')[0] : '', appr: q?.approved_by ? nm(q.approved_by) : '', range: calRanges()[m.machine_no] || '' };
 }
 function tagHtml(t) {
   const due = t.date && t.iv ? addMonths(t.date, t.iv) : '';
@@ -3192,6 +3239,8 @@ function tagHtml(t) {
 function printTags(items) {
   items = items.filter(x => x.m && x.m.machine_no);
   if (!items.length) return toast('เครื่องนี้ยังไม่มีแผน PM / CAL');
+  const bad = items.filter(x => x.kind === 'CAL' && calOf(x.m.machine_no)[0]?.verdict === 'fail');
+  if (bad.length) { items = items.filter(x => !bad.includes(x)); toast(`${bad.map(x => x.m.machine_no).join(', ')} สอบเทียบไม่ผ่าน พิมพ์ CAL Tag ไม่ได้`); if (!items.length) return; }
   const T = items.map(x => tagData(x.m, x.kind, x.q));
   let paper = (() => { try { return localStorage.getItem('capd-tag-paper') || 'roll'; } catch (e) { return 'roll'; } })();
   const inp = (i, k, label, type = 'text') => `<label>${label}<input type="${type}" data-tg="${i}" data-k="${k}" value="${esc(T[i][k])}"></label>`;
@@ -3510,7 +3559,7 @@ async function exportPlan(year) {
         const row = ws.getRow(r + j);
         if (j === 0) info.forEach((v, i) => row.getCell(i + 1).value = v);
         row.getCell(8).value = kind; row.getCell(9).value = per(iv);
-        const done = {}; D.requests.filter(q => q.job_type === 'pmcal' && q.machine_no === m.machine_no && q.pmcal_kind === kind && q.status === 'closed' && q.end_at && String(q.end_at).startsWith(String(year))).forEach(q => { done[Number(String(q.end_at).slice(5, 7)) - 1] = String(q.end_at).slice(0, 10); });
+        const done = {}; D.requests.filter(q => q.job_type === 'pmcal' && q.machine_no === m.machine_no && q.pmcal_kind === kind && q.status === 'closed' && q.end_at && localDay(q.end_at).startsWith(String(year))).forEach(q => { const d = localDay(q.end_at); done[Number(d.slice(5, 7)) - 1] = d; });
         if (last && String(last).startsWith(String(year))) done[Number(String(last).slice(5, 7)) - 1] ||= String(last).slice(0, 10);
         const plan = {}; if (last && iv) { let d = addMonths(last, iv), guard = 0; while (d.slice(0, 4) <= String(year) && guard++ < 60) { if (d.startsWith(String(year))) plan[Number(d.slice(5, 7)) - 1] = d; d = addMonths(d, iv); } }
         for (let k = 0; k < 12; k++) { const c = row.getCell(10 + k); if (done[k]) { c.value = `${kind} ${dmy(done[k])}`; c.fill = fill(G); } else if (plan[k]) { c.value = kind; c.fill = fill(Y); } c.alignment = { horizontal: 'center', vertical: 'middle' }; c.font = { size: 9 }; }
@@ -3932,10 +3981,10 @@ function editForm(q) {
   };
 }
 // ยกเลิกใบงาน: ใบงานและประวัติยังอยู่ (ต่างจากลบ) · Admin ทุกสถานะที่ยังเปิด · ผู้เปิดก่อน FD อนุมัติ
-const canCancel = q => OPEN(q.status) && (isAdmin() || (q.reporter === S.me.email && ['pending_fd', 'returned'].includes(q.status)));
+const canCancel = q => OPEN(q.status) && (isAdmin() || (q.reporter === S.me.email && ['pending_fd', 'returned'].includes(q.status)) || (canFD(q.machine_no) && ['pending_fd', 'returned', 'wait_admin', 'quotation', 'memo_rejected'].includes(q.status)));
 function cancelForm(q) {
   modal(`<h2>ยกเลิกใบงาน ${esc(q.id)}</h2>
-    <p style="margin-top:0">ใบงานจะเปลี่ยนเป็น <b>ยกเลิก</b> และหยุดอยู่ที่ขั้นนี้ ประวัติและไฟล์แนบยังเก็บไว้ครบ</p>
+    <p style="margin-top:0">ใบงานจะเปลี่ยนเป็น <b>ยกเลิก</b> และหยุดอยู่ที่ขั้นนี้ ประวัติและไฟล์แนบยังเก็บไว้ครบ</p>${q.job_type === 'pmcal' ? '<p class="sub">แผนรอบนี้ยังอยู่ กดเปิดใบงานใหม่ได้ในหน้าแผน PM / CAL · ถ้าเปิดอัตโนมัติไว้และไม่มีใครเปิดใน 7 วัน ระบบจะเปิดให้</p>' : ''}
     <div class="field"><label for="cxNote">เหตุผลที่ยกเลิก *</label><input id="cxNote" class="inp" placeholder="เช่น เปิดซ้ำกับ MR-…, เครื่องกลับมาใช้งานได้เอง"></div>
     <div class="btns" style="margin-top:14px"><button class="btn bad" id="cxGo">ยกเลิกใบงาน</button><button class="btn ghost" data-close>ไม่ยกเลิก</button></div>`);
   $('#cxGo').onclick = async () => {
@@ -4062,6 +4111,7 @@ function bind() {
   $$('[data-psave]').forEach(b => b.onclick = async () => {
     const i = b.dataset.psave, p = D.profiles[i];
     const row = { full_name: $('#pn' + i).value.trim() || null, role: $('#pr' + i).value, fd_type: $('#pf' + i).value || null, is_admin: $('#pa' + i).checked, memo_approver: $('#pm' + i).checked, active: $('#pact' + i).checked };
+    if ($('#pml' + i)) row.memo_level = +$('#pml' + i).value || null;
     if ($('#pne' + i)) row.notify_email = $('#pne' + i).checked;
     if ($('#psn' + i)) { row.short_name = $('#psn' + i).value.trim() || null; const dup = shortClash(row.short_name, p.email); if (dup) return toast(`ชื่อย่อ ${dup[0]} ใช้กับ ${nm(dup[1].email)} แล้ว`); }
     if (row.role !== 'foreman_day') row.fd_type = null;
@@ -4136,6 +4186,7 @@ function bind() {
   $$('[data-docedit]').forEach(b => b.onclick = () => { const d = D.docs.find(x => String(x.id) === b.dataset.docedit); if (d) docForm({ doc: d }); });
   $$('[data-tabgo]').forEach(b => b.onclick = () => { const t = document.querySelector(`[data-tabbtn="${b.dataset.tabgo}"]`); if (t) { t.click(); t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
   $$('[data-goto]').forEach(b => b.onclick = () => document.getElementById(b.dataset.goto)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  if ($('#prRows') && !$('#modal')) itemBind();
   $$('input[name=rtMode]').forEach(r => r.onchange = () => { const self = document.querySelector('input[name=rtMode]:checked').value === 'self'; $('#rtSelf').hidden = !self; $('#rtResubmit').hidden = self; });
 
   const ms = $('#nMachine');
@@ -4169,11 +4220,9 @@ function bind() {
         const attachments = [...(rep ? rep.photos.map((p, i) => ({ kind: 'photo', name: `qr-${i + 1}.jpg`, path: p, by: S.me.email, at: rep.created_at })) : []), ...await uploadFiles(folder, 'photo', filesOf('nPhoto')), ...(self ? await uploadFiles(folder, 'close', filesOf('sfFiles')) : [])];
         const down = $('#nDown').checked, downAt = down && $('#nDownAt').value ? new Date($('#nDownAt').value).toISOString() : null;
         const row = { machine_no: ms.value, reporter: S.me.email, symptom: sym, machine_down: down, down_since: downAt, first_fix: $('#nFirst').value.trim() || null, urgency: document.querySelector('input[name=nUrg]:checked').value, attachments };
-        const issues = closed?._issue || []; if (closed) delete closed._issue;
         Object.assign(row, self ? { ...closed, job_type: 'self_fix' } : { status: 'pending_fd' });
         const { data, error } = await sb.from('requests').insert(row).select().single();
         if (error) throw error;
-        if (issues.length) { try { await issueParts(data.id, issues); } catch (e) { toast('ปิดงานแล้ว แต่เบิกอะไหล่ไม่สำเร็จ: ' + (e.message || e)); } }
         await addLog(data.id, self ? 'เปิดใบงานและแก้ไขเอง · ปิดงาน · ' + closed.fix_detail : 'เปิดใบงานแจ้งซ่อม ส่ง Foreman Day อนุมัติ');
         toast(data.id + (self ? ' บันทึกและปิดงานแล้ว' : ' ส่งแล้ว รอ Foreman Day อนุมัติ'));
         if (rep) { const h = await sb.rpc('qr_report_handle', { p_id: rep.id, p_request: data.id, p_note: null }); if (h.error) toast('เปิดใบงานแล้ว แต่ปิดเรื่องจาก QR ไม่สำเร็จ: ' + h.error.message); }

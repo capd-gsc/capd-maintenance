@@ -99,6 +99,46 @@ end $$;
 drop trigger if exists part_tx_apply on public.part_tx;
 create trigger part_tx_apply before insert on public.part_tx for each row execute function public.part_tx_apply();
 
+-- เบิกอะไหล่ตอนปิดงาน: ตัดยอดในรายการเดียวกับการปิดงาน (ปิดไม่สำเร็จ = ไม่ตัดยอด)
+create or replace function public.parts_issue_save() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare x jsonb;
+begin
+  if new.status <> 'closed' or new.parts_issue is null then return null; end if;
+  if tg_op = 'UPDATE' then if old.status = 'closed' then return null; end if; end if;
+  for x in select e from jsonb_array_elements(new.parts_issue) e loop
+    if coalesce((x ->> 'qty')::numeric, 0) <= 0 then raise exception 'จำนวนอะไหล่ที่เบิกต้องมากกว่า 0'; end if;
+    insert into public.part_tx(part_no, qty, kind, request_id, note) values (x ->> 'part_no', -(x ->> 'qty')::numeric, 'issue', new.id, 'เบิกใช้ตอนปิดงาน');
+  end loop;
+  return null;
+end $$;
+drop trigger if exists parts_issue_save on public.requests;
+create trigger parts_issue_save after insert or update on public.requests for each row execute function public.parts_issue_save();
+
+-- รับของจากคำขอซื้อ: อะไหล่ใหม่ + เข้าคลัง + ใบงาน บันทึกพร้อมกัน (สิทธิ์ตามผู้เรียก · trigger และ RLS เดิมตรวจทุกขั้น)
+-- p: {id, seen: รายการที่เห็นตอนเปิดหน้า, parts: [{part_no,name,unit,unit_price}], tx: [{part_no,qty,unit_price}], patch: {...}}
+create or replace function public.purchase_receive(p jsonb) returns void
+language plpgsql set search_path = public as $$
+declare q public.requests; c jsonb := p->'patch';
+begin
+  select * into q from public.requests where id = p->>'id' for update;
+  if not found then raise exception 'ไม่พบใบงาน'; end if;
+  if q.status <> 'po_vendor' or coalesce(q.items, '[]') is distinct from coalesce(p->'seen', '[]') then raise exception 'มีคนบันทึกรับของใบนี้ไปแล้ว รีเฟรชแล้วลองอีกครั้ง'; end if;
+  insert into public.spare_parts(part_no, name, unit, unit_price, machines, vendor)
+    select x->>'part_no', x->>'name', coalesce(x->>'unit', 'ชิ้น'), (x->>'unit_price')::numeric, case when q.machine_no is null then '{}'::text[] else array[q.machine_no] end, q.vendor
+      from jsonb_array_elements(coalesce(p->'parts', '[]')) x;
+  insert into public.part_tx(part_no, qty, kind, request_id, machine_no, unit_price, note)
+    select x->>'part_no', (x->>'qty')::numeric, 'receive', q.id, q.machine_no, (x->>'unit_price')::numeric, 'รับของจาก ' || q.id
+      from jsonb_array_elements(coalesce(p->'tx', '[]')) x;
+  update public.requests set items = c->'items', attachments = coalesce(c->'attachments', attachments), status = coalesce(c->>'status', status),
+      fix_detail = coalesce(c->>'fix_detail', fix_detail), parts_used = coalesce(c->>'parts_used', parts_used), cost_thb = coalesce((c->>'cost_thb')::numeric, cost_thb),
+      end_at = coalesce((c->>'end_at')::timestamptz, end_at), hold_reason = coalesce(c->>'hold_reason', hold_reason), hold_note = coalesce(c->>'hold_note', hold_note)
+    where id = q.id;
+  if not found then raise exception 'ไม่มีสิทธิ์บันทึกรับของใบนี้'; end if;
+end $$;
+revoke execute on function public.purchase_receive(jsonb) from public;
+grant execute on function public.purchase_receive(jsonb) to anon, authenticated;   -- anon ใช้ได้เฉพาะโหมดทดลอง (สิทธิ์ตารางคุมอยู่)
+
 create or replace function public.fds_for(p_machine text) returns text[]
 language sql stable security definer set search_path = public as $$
   select case when p_machine is null then

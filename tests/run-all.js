@@ -35,6 +35,7 @@ const SUITES = [
   { name: '25-crew', mode: 'trial' },
   { name: '26-qr-report', mode: 'trial' },
   { name: '27-crew-tasks', mode: 'trial' },
+  { name: '28-flow-fixes', mode: 'trial' },
   { name: '13-upgrade-legacy-db', mode: 'upgrade' },
   { name: '12-parts-purchase', mode: 'upgrade', label: '12-parts (after upgrade)' }
 ];
