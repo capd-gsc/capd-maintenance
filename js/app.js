@@ -4,9 +4,12 @@
 (() => {
 'use strict';
 const C = window.APP_CONFIG;
-const SCAN_KEY = 'capd-pending-machine', JOB_KEY = 'capd-pending-job', TRIAL_KEY = 'capd-trial-user';
+const SCAN_KEY = 'capd-pending-machine', JOB_KEY = 'capd-pending-job', TRIAL_KEY = 'capd-trial-user', WH_KEY = 'whUser';   // WH_KEY = อีเมลที่เข้าเว็บคลัง RM/FG ไว้ (อยู่โดเมนเดียวกัน)
 // โหมดทดลอง (ก่อน IT ตั้งค่า Microsoft 365): ส่งอีเมลที่กรอกไปใน header ให้ฐานข้อมูลใช้แทน Login จริง (supabase/v3_trial_on.sql)
 let TRIAL_USER = null; try { if (C.TRIAL_LOGIN) TRIAL_USER = localStorage.getItem(TRIAL_KEY); } catch (e) {}
+// ยังไม่ได้เข้าเว็บนี้ แต่เข้าเว็บคลังไว้แล้ว: ใช้อีเมลเดียวกัน (ไม่ใช้ตอนสแกน QR ที่เครื่อง ซึ่งไม่ต้อง Login)
+let FROM_WH = false;
+try { if (C.TRIAL_LOGIN && C.WAREHOUSE_URL && !TRIAL_USER && !new URLSearchParams(location.search).get('c')) { TRIAL_USER = localStorage.getItem(WH_KEY) || null; FROM_WH = !!TRIAL_USER; } } catch (e) {}
 const QR_HDR = (new URLSearchParams(location.search).get('c') || '').replace(/[^0-9a-z]/gi, '');   // รหัส QR ของเครื่อง: ใช้เปิดรูปในคู่มือโดยไม่ต้อง Login
 const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }, global: { headers: { ...(TRIAL_USER ? { 'x-capd-user': TRIAL_USER } : {}), ...(QR_HDR ? { 'x-capd-qr': QR_HDR } : {}) } } });
 
@@ -101,6 +104,7 @@ const IC = {
   moon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
   sun: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   refresh: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>',
+  wh: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9l9-5 9 5v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M8 20v-6h8v6"/></svg>',
   out: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 4h6v16h-6M3 12h12M10 7l-5 5 5 5"/></svg>'
 };
 
@@ -352,7 +356,7 @@ const filesOf = id => $('#' + id)?.files || [];
 /* =================== LOGIN (Microsoft 365 ผ่าน Supabase Auth) =================== */
 async function logout(restart = true) {
   S.me = null; try { await sb.auth.signOut(); } catch (e) {}
-  try { localStorage.removeItem(TRIAL_KEY); } catch (e) {}
+  try { localStorage.removeItem(TRIAL_KEY); if (restart) localStorage.removeItem(WH_KEY); } catch (e) {}   // กดออก = ออกทั้งสองเว็บ (เครื่องที่ใช้ร่วมกัน)
   if (TRIAL_USER && restart) { location.replace(backUrl()); await new Promise(() => {}); }   // โหลดหน้าใหม่เพื่อล้าง header ของผู้ใช้เดิม
 }
 const backUrl = () => location.origin + location.pathname;
@@ -425,8 +429,9 @@ async function enter(session) {
     if (!domainOk(em)) { await logout(false); return renderLogin('ใช้ได้เฉพาะบัญชี @' + C.ALLOWED_DOMAIN + (em ? ' (คุณเข้าด้วย ' + em + ')' : '')); }
     try { await loadAll(); } catch (e) { return renderLogin('เชื่อมต่อฐานข้อมูลไม่ได้: ' + (e.message || e)); }
     const u = D.profiles.find(x => x.email === em && x.active !== false);
-    if (!u) { await logout(false); return renderLogin('บัญชี ' + em + ' ยังไม่มีสิทธิ์ใช้งาน กรุณาติดต่อผู้ดูแลระบบ'); }
+    if (!u) { await logout(false); return renderLogin(FROM_WH && em === TRIAL_USER ? em + ' เข้าเว็บคลัง RM/FG ได้ แต่ยังไม่มีสิทธิ์ในเว็บซ่อมบำรุง ให้ผู้ดูแลเพิ่มอีเมลนี้ หรือใช้อีเมลอื่น' : 'บัญชี ' + em + ' ยังไม่มีสิทธิ์ใช้งาน กรุณาติดต่อผู้ดูแลระบบ'); }
     S.me = u;
+    if (FROM_WH && em === TRIAL_USER) try { localStorage.setItem(TRIAL_KEY, em); } catch (e) {}
     await afterLogin();
   } finally { entering = false; }
 }
@@ -481,6 +486,7 @@ function render() {
       ${TRIAL_USER ? '<span class="demo-flag" title="เข้าด้วยอีเมลอย่างเดียว ยังไม่ใช่ Login จริง">โหมดทดลอง</span>' : ''}
       ${canReport() && !isOp() ? `<button class="btn tb-cta desk-only" data-nav="new">${IC.new}<span>แจ้งซ่อม</span></button>` : ''}
       <button class="btn ghost tb-qr desk-only" data-scanqr>${IC.qr}<span>สแกน QR</span></button>
+      ${C.WAREHOUSE_URL ? `<a class="btn ghost tb-qr desk-only" data-wh href="${esc(C.WAREHOUSE_URL)}" title="ไปเว็บคลัง RM/FG">${IC.wh}<span>คลัง RM/FG</span></a>${isOp() ? `<a class="iconbtn ghosty mob-only wh-ic" data-wh href="${esc(C.WAREHOUSE_URL)}" title="ไปเว็บคลัง RM/FG" aria-label="ไปเว็บคลัง RM/FG">${IC.wh}</a>` : ''}` : ''}
       <button class="iconbtn ghosty" id="themeBtn" title="สลับธีม" aria-label="สลับธีมสว่าง/มืด">${isDark() ? IC.sun : IC.moon}</button>
       <button class="iconbtn ghosty" id="refresh" title="รีเฟรชข้อมูล" aria-label="รีเฟรชข้อมูล">${IC.refresh}</button>
       <div class="who desk-only">${avatar(S.me.email)}<span class="nm"><b>${esc(S.me.full_name || S.me.email)}</b><small>${esc(roleText(S.me))}</small></span></div>
@@ -505,7 +511,7 @@ function moreSheet() {
   modal(`<div class="sheet-head">${avatar(S.me.email)}<div><b>${esc(S.me.full_name || S.me.email)}</b><div class="sub">${esc(roleText(S.me))}</div></div></div>
     ${cats().map(([, g, items]) => `<p class="side-g">${g}</p><div class="sheet-grid">${items.map(it => `<button ${navAttr(it)} class="${itemOn(it) ? 'on' : ''}">${itIcon(it)}<span>${it[1]}</span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`).join('')}</div>`).join('')}
     <p class="sub" style="margin-top:12px">${esc(C.APP_NAME)}${window.APP_VERSION ? ' · v' + esc(window.APP_VERSION) : ''}</p>
-    <div class="btns" style="margin-top:8px"><button class="btn ghost" id="logout2">${IC.out} ออกจากระบบ</button><button class="btn ghost" data-close>ปิด</button></div>`, 'sheet');
+    <div class="btns" style="margin-top:8px">${C.WAREHOUSE_URL ? `<a class="btn ghost" data-wh href="${esc(C.WAREHOUSE_URL)}">${IC.wh} ไปเว็บคลัง RM/FG</a>` : ''}<button class="btn ghost" id="logout2">${IC.out} ออกจากระบบ</button><button class="btn ghost" data-close>ปิด</button></div>`, 'sheet');
   $$('#modal [data-nav]').forEach(b => b.onclick = () => { closeModal(); goNav(b); });
   $('#logout2').onclick = async () => { closeModal(); await logout(); S.view = 'home'; renderLogin(); };
 }
