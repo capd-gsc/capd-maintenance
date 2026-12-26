@@ -87,6 +87,8 @@ await s.click('#logout');await s.waitForTimeout(800);await s.fill('#trEmail',adm
 await s.goto(URL0+'?m=T-01');await s.waitForTimeout(1000);
 await s.evaluate(()=>document.querySelector('[data-qr="T-01"]').click());await s.waitForTimeout(500);
 ok((await s.textContent('.qr-label')).includes('ตรวจก่อนใช้งาน')&&await s.locator('.qr-img svg').count()===1,'QR sticker says it is for the pre-use check');
+{const size=async()=>{const t=(await s.pdf({preferCSSPageSize:true})).toString('latin1'),m=t.match(/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)/);return [(t.match(/\/Type\s*\/Page\b/g)||[]).length,...m.slice(1).map(x=>Math.round(x/72*25.4))].join()};
+await s.click('[data-paper=a4]');ok(/,210,297$/.test(await size()),'QR sticker prints on A4');await s.click('[data-paper=roll]');ok(await size()==='1,70,40','QR sticker prints on the 7 x 4 cm roll, one page per label');}
 ok((await s.textContent(`[data-qr="T-01"]`)).includes("ออก QR ใหม่")&&await s.locator("[data-qrreset]").count()===0,"one menu item: print QR / new QR");
 await s.evaluate(()=>document.querySelector('#qrReset').click());await s.waitForTimeout(200);
 ok((await one("select key from machine_check_keys where machine_no='T-01'")).key===KEY,'first click only asks to confirm');

@@ -2220,6 +2220,14 @@ async function afterLogin() {
 function openScan(no) { S.scanNo = no; S.view = 'scan'; render(); window.scrollTo(0, 0); }
 const scanUrl = no => location.origin + location.pathname + '?m=' + encodeURIComponent(no);
 function qrSvg(text) { const qr = qrcode(0, 'M'); qr.addData(text); qr.make(); return qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true }); }
+// ขนาดหน้ากระดาษตอนพิมพ์สติกเกอร์: ม้วน 7 × 4 ซม. หรือ A4 · จำที่เลือกไว้ในเครื่อง
+const rollPaper = () => { try { return localStorage.getItem('capd-tag-paper') || 'roll'; } catch (e) { return 'roll'; } };
+function setPaper(paper) {
+  let st = document.getElementById('tgPage'); if (!st) { st = document.createElement('style'); st.id = 'tgPage'; document.head.appendChild(st); }
+  st.textContent = !paper ? '' : paper === 'roll' ? '@media print{@page{size:70mm 40mm;margin:0}}' : '@media print{@page{size:A4;margin:8mm}}';
+}
+const ROLL_HINT = 'เลือกเครื่องพิมพ์สติกเกอร์ · ขนาดกระดาษ 70 × 40 มม. · ระยะขอบ “ไม่มี” · สเกล 100% · 1 ดวงต่อ 1 หน้า';
+const paperSeg = () => '<div class="seg" role="group" aria-label="กระดาษ"><button data-paper="roll">สติกเกอร์ม้วน 7 × 4 ซม.</button><button data-paper="a4">กระดาษ A4 (ตัดเอง)</button></div>';
 async function printQR(list) {
   if (typeof qrcode !== 'function') return toast('โหลดตัวสร้าง QR ไม่สำเร็จ ลองรีเฟรชหน้า');
   if (!list.length) return toast('ยังไม่มีเครื่องจักร');
@@ -2229,11 +2237,18 @@ async function printQR(list) {
   modal(`<div class="noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><h2 style="margin:0;flex:1">สติกเกอร์ QR (${list.length})</h2>${list.length === 1 && keys[list[0].machine_no] ? '<button class="btn ghost" id="qrReset">ออก QR ใหม่</button>' : ''}<button class="btn" id="qrPrint">พิมพ์</button><button class="btn ghost" data-close>ปิด</button></div>
     ${list.length === 1 && keys[list[0].machine_no] ? '<p class="sub noprint" style="margin-top:0">กด “ออก QR ใหม่” เมื่อ QR หลุดออกไปนอกพื้นที่หรือสติกเกอร์ชำรุด · QR เดิมที่ติดอยู่จะใช้ไม่ได้ทันที ต้องพิมพ์ใบใหม่ติดแทน</p>' : ''}
     <p class="sub noprint" style="margin-top:0">พิมพ์ลงสติกเกอร์ แล้วติดที่เครื่องจักร สแกนด้วยกล้องมือถือเพื่อแจ้งซ่อมหรือดูใบงานค้าง${Object.keys(keys).length ? ' · ผู้ช่วยที่ไม่มีบัญชีสแกนแล้วตรวจก่อนใช้งานได้เลย (ใส่ชื่อตัวเอง) · ถ้าเคยพิมพ์ QR แบบเดิมไว้ ต้องพิมพ์ใหม่' : ''}</p>
-    <div class="qr-sheet">${list.map(m => `<div class="qr-label"><div class="qr-img">${qrSvg(qUrl(m))}</div>
+    <div class="noprint">${paperSeg()}<p class="sub" id="qrHint"></p></div>
+    <div class="qr-sheet" id="qrSheet">${list.map(m => `<div class="qr-label"><div class="qr-img">${qrSvg(qUrl(m))}</div>
       <div class="qr-txt"><b>${esc(m.machine_no)}</b><span>${esc(m.machine_name)}</span><small>${esc(m.location || '')}</small><em>${keys[m.machine_no] && ckOf(m) ? 'สแกนเพื่อตรวจก่อนใช้งาน · แจ้งซ่อม' : 'สแกนเพื่อแจ้งซ่อม'}</em><small>${esc(C.APP_NAME)}</small></div></div>`).join('')}</div>`);
   document.body.classList.add('printing-qr');
-  const bg = $('#modal'); const obs = new MutationObserver(() => { if (!document.body.contains(bg)) { document.body.classList.remove('printing-qr'); obs.disconnect(); } });
+  const bg = $('#modal'); const obs = new MutationObserver(() => { if (!document.body.contains(bg)) { document.body.classList.remove('printing-qr'); setPaper(''); obs.disconnect(); } });
   obs.observe(document.body, { childList: true });
+  const paperOn = p => {
+    setPaper(p); $('#qrSheet').className = 'qr-sheet paper-' + p; $$('[data-paper]').forEach(b => b.classList.toggle('on', b.dataset.paper === p));
+    $('#qrHint').textContent = p === 'roll' ? ROLL_HINT : 'พิมพ์ลง A4 หลายดวงต่อแผ่น แล้วตัดตามเส้น';
+  };
+  $$('[data-paper]').forEach(b => b.onclick = () => { try { localStorage.setItem('capd-tag-paper', b.dataset.paper); } catch (e) {} paperOn(b.dataset.paper); });
+  paperOn(rollPaper());
   $('#qrPrint').onclick = () => window.print();
   $('#qrReset') && ($('#qrReset').onclick = async e => {
     const b = e.currentTarget;
@@ -3384,10 +3399,10 @@ function printTags(items) {
   const bad = items.filter(x => x.kind === 'CAL' && calOf(x.m.machine_no)[0]?.verdict === 'fail');
   if (bad.length) { items = items.filter(x => !bad.includes(x)); toast(`${bad.map(x => x.m.machine_no).join(', ')} สอบเทียบไม่ผ่าน พิมพ์ CAL Tag ไม่ได้`); if (!items.length) return; }
   const T = items.map(x => tagData(x.m, x.kind, x.q));
-  let paper = (() => { try { return localStorage.getItem('capd-tag-paper') || 'roll'; } catch (e) { return 'roll'; } })();
+  let paper = rollPaper();
   const inp = (i, k, label, type = 'text') => `<label>${label}<input type="${type}" data-tg="${i}" data-k="${k}" value="${esc(T[i][k])}"></label>`;
   modal(`<div class="noprint tag-ui"><div class="h-row" style="margin:0 0 8px"><h2 style="margin:0;flex:1">พิมพ์ Tag PM / CAL (${T.length})</h2><button class="btn" id="tgPrint">พิมพ์</button><button class="btn ghost" data-close>ปิด</button></div>
-      <div class="seg" role="group" aria-label="กระดาษ"><button data-paper="roll">สติกเกอร์ม้วน 7 × 4 ซม.</button><button data-paper="a4">กระดาษ A4 (ตัดเอง)</button></div>
+      ${paperSeg()}
       <p class="sub" id="tgHint"></p>
       ${T.map((t, i) => `<details class="tg-edit" ${T.length === 1 ? 'open' : ''}><summary><b>${t.kind}</b> ${esc(t.no)} <span class="sub">${esc(t.name)}</span></summary><div class="fgrid">
         ${inp(i, 'date', t.kind === 'PM' ? 'PM Date (วันที่ทำ)' : 'Cal. Date (วันที่สอบเทียบ)', 'date')}${inp(i, 'iv', 'Interval (เดือน)', 'number')}
@@ -3398,10 +3413,9 @@ function printTags(items) {
     $('#tgSheet').innerHTML = T.map(tagHtml).join('');
     $('#tgSheet').className = 'tag-sheet paper-' + paper;
     $$('[data-paper]').forEach(b => b.classList.toggle('on', b.dataset.paper === paper));
-    $('#tgHint').textContent = paper === 'roll' ? 'ตั้งขนาดกระดาษในไดรเวอร์เครื่องพิมพ์สติกเกอร์เป็น 70 × 40 มม. · ระยะขอบ “ไม่มี” · สเกล 100% · 1 Tag ต่อ 1 ดวง' : 'พิมพ์ลง A4 ได้ 14 ดวงต่อแผ่น (2 × 7) แล้วตัดตามเส้น';
+    $('#tgHint').textContent = paper === 'roll' ? ROLL_HINT : 'พิมพ์ลง A4 ได้ 14 ดวงต่อแผ่น (2 × 7) แล้วตัดตามเส้น';
   };
-  let style = document.getElementById('tgPage'); if (!style) { style = document.createElement('style'); style.id = 'tgPage'; document.head.appendChild(style); }
-  const page = () => { style.textContent = paper === 'roll' ? '@media print{@page{size:70mm 40mm;margin:0}}' : '@media print{@page{size:A4;margin:8mm}}'; };
+  const page = () => setPaper(paper);
   $$('[data-paper]').forEach(b => b.onclick = () => { paper = b.dataset.paper; try { localStorage.setItem('capd-tag-paper', paper); } catch (e) {} page(); draw(); });
   $$('[data-tg]').forEach(el => el.oninput = () => {
     const t = T[el.dataset.tg]; t[el.dataset.k] = el.value;
@@ -3410,7 +3424,7 @@ function printTags(items) {
   });
   page(); draw();
   document.body.classList.add('printing-tag');
-  const bg = $('#modal'); const obs = new MutationObserver(() => { if (!document.body.contains(bg)) { document.body.classList.remove('printing-tag'); style.textContent = ''; obs.disconnect(); } });
+  const bg = $('#modal'); const obs = new MutationObserver(() => { if (!document.body.contains(bg)) { document.body.classList.remove('printing-tag'); setPaper(''); obs.disconnect(); } });
   obs.observe(document.body, { childList: true });
   $('#tgPrint').onclick = () => window.print();
 }
