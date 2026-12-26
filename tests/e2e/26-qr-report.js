@@ -39,7 +39,7 @@ const V={width:390,height:844},u=k=>env.url+'?m=T-01&c='+k;
 const p=await page(V);await p.goto(u(K));await p.waitForTimeout(900);
 const box=async s=>p.locator(s).boundingBox();
 ok((await box('#qcRep')).y<700&&(await box('#qcLogin')).y<80,'report button and login visible without scrolling');
-await p.fill('#qcName','วิชัย ใจดี');await p.locator('input[name=ck0][value="0"]').check({force:true});
+await p.fill('#qcName','วิชัย ใจดี');await p.evaluate(()=>document.querySelector('input[name=ck0]').scrollIntoView({block:'center'}));await p.locator('input[name=ck0][value="0"]').check({force:true});
 await p.screenshot({path:'qr-top.png'});
 await p.click('#qcRep');await p.waitForTimeout(300);ok(await p.inputValue('#qrName')==='วิชัย ใจดี','name already typed is reused');
 await p.click('#qrGo');await p.waitForTimeout(200);ok(await cnt()===0,'empty symptom not sent');

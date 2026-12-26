@@ -31,7 +31,7 @@ create or replace function public.capd_apply_trial(p_on boolean) returns text
 language plpgsql security definer set search_path = public as $$
 declare
   p record;
-  tabs text[] := array['app_users','machines','requests','request_logs','documents','spare_parts','part_tx','vendors','machine_photos','checklist_templates','checklist_runs','floor_plans','machine_check_keys','cal_results','fix_guides','vendor_reviews','contracts','budgets','bookings','shift_notes','crew','crew_skills','crew_skip','crew_tasks','crew_task_skills','qr_reports'];
+  tabs text[] := array['app_users','machines','requests','request_logs','documents','spare_parts','part_tx','vendors','machine_photos','checklist_templates','checklist_runs','checklist_idle','floor_plans','machine_check_keys','cal_results','fix_guides','vendor_reviews','contracts','budgets','bookings','shift_notes','crew','crew_skills','crew_skip','crew_tasks','crew_task_skills','qr_reports'];
 begin
   for p in select schemaname, tablename, policyname from pg_policies
            where (schemaname = 'public' and tablename = any(tabs))
@@ -42,7 +42,7 @@ begin
     grant select, insert, update, delete on public.app_users, public.machines, public.requests, public.request_logs, public.documents, public.spare_parts, public.vendors, public.machine_photos to anon;
     grant select, insert on public.part_tx to anon;
     grant select, insert, update, delete on public.checklist_templates to anon;
-    grant select, insert, delete on public.checklist_runs to anon;
+    grant select, insert, delete on public.checklist_runs, public.checklist_idle to anon;
     grant select, insert, update, delete on public.floor_plans to anon;
     grant select on public.machine_check_keys to anon;
     grant select, insert, delete on public.cal_results to anon;
@@ -56,7 +56,7 @@ begin
     grant execute on function public.qr_check_reset(text) to anon;
     grant execute on function public.rename_machine(text, text) to anon;
   else
-    revoke all on public.app_users, public.machines, public.requests, public.request_logs, public.documents, public.spare_parts, public.vendors, public.part_tx, public.machine_photos, public.checklist_templates, public.checklist_runs, public.floor_plans, public.machine_check_keys from anon;
+    revoke all on public.app_users, public.machines, public.requests, public.request_logs, public.documents, public.spare_parts, public.vendors, public.part_tx, public.machine_photos, public.checklist_templates, public.checklist_runs, public.checklist_idle, public.floor_plans, public.machine_check_keys from anon;
     revoke all on public.cal_results, public.fix_guides, public.vendor_reviews, public.contracts, public.budgets, public.bookings, public.shift_notes, public.crew, public.crew_skills, public.crew_skip, public.crew_tasks, public.crew_task_skills, public.qr_reports from anon;
     revoke usage, select on all sequences in schema public from anon;
     revoke execute on function public.ensure_pmcal_jobs() from anon;

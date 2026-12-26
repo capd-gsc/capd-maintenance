@@ -28,6 +28,29 @@ create table if not exists public.checklist_runs (
 alter table public.checklist_runs add column if not exists checker_name text;   -- ชื่อผู้ตรวจที่พิมพ์เอง (ตรวจผ่าน QR ไม่ต้อง Login)
 create index if not exists checklist_runs_date on public.checklist_runs(run_date desc);
 
+-- วันที่ไม่ได้ใช้เครื่อง: ไม่นับเป็นขาดตรวจ · ถ้าตรวจภายหลังในวันเดียวกัน ผลตรวจมาแทน (ลบแถวนี้เอง)
+create table if not exists public.checklist_idle (
+  id           bigint generated always as identity unique,
+  machine_no   text not null references public.machines(machine_no) on delete cascade on update cascade,
+  run_date     date not null default (now() at time zone 'Asia/Bangkok')::date,
+  actor        text not null default public.my_email(),
+  checker_name text,
+  created_at   timestamptz not null default now(),
+  primary key (machine_no, run_date)
+);
+-- เริ่มตรวจตั้งแต่วันไหน: วันก่อนผูกแบบฟอร์มไม่นับเป็นขาดตรวจ (เครื่องที่ผูกไว้ก่อนรุ่นนี้ = ว่าง)
+alter table public.machines add column if not exists checklist_since date;
+create or replace function public.checklist_since_stamp() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if new.checklist_template is null then new.checklist_since := null;
+  elsif tg_op = 'INSERT' or old.checklist_template is null then new.checklist_since := (now() at time zone 'Asia/Bangkok')::date;
+  else new.checklist_since := old.checklist_since; end if;
+  return new;
+end $$;
+drop trigger if exists checklist_since_stamp on public.machines;
+create trigger checklist_since_stamp before insert or update on public.machines for each row execute function public.checklist_since_stamp();
+
 -- ผู้ตรวจ วันที่ และจำนวน NG มาจากฐานข้อมูลเสมอ (แก้จากหน้าเว็บไม่ได้)
 create or replace function public.checklist_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -55,10 +78,45 @@ begin
   new.run_date := (now() at time zone 'Asia/Bangkok')::date;
   new.created_at := now();
   if exists (select 1 from unnest(new.photos) p where p not like 'checklists/%') then raise exception 'ที่เก็บรูปไม่ถูกต้อง'; end if;
+  delete from public.checklist_idle where machine_no = new.machine_no and run_date = new.run_date;
   return new;
 end $$;
 drop trigger if exists checklist_guard on public.checklist_runs;
 create trigger checklist_guard before insert on public.checklist_runs for each row execute function public.checklist_guard();
+
+-- แจ้งไม่ใช้เครื่อง: ทุกคนแจ้งได้เฉพาะวันนี้ · ย้อนหลังไม่เกิน 60 วัน (เช่น วันหยุด) เฉพาะ Foreman Day และผู้ดูแลระบบ
+create or replace function public.checklist_idle_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare td date := (now() at time zone 'Asia/Bangkok')::date;
+begin
+  if coalesce(current_setting('capd.qr_check', true), '') = new.machine_no then
+    new.actor := 'qr'; new.run_date := td;
+  else
+    if not coalesce(public.cur_any(), false) then raise exception 'ไม่มีสิทธิ์ใช้งานระบบ'; end if;
+    new.actor := public.my_email(); new.checker_name := null; new.run_date := coalesce(new.run_date, td);
+    if new.run_date > td or new.run_date < td - 60 then raise exception 'แจ้งไม่ใช้เครื่องได้เฉพาะวันนี้ หรือย้อนหลังไม่เกิน 60 วัน'; end if;
+    if new.run_date < td and not coalesce(public.cur_admin() or public.cur_role() = 'foreman_day', false) then raise exception 'แจ้งย้อนหลังได้เฉพาะ Foreman Day และผู้ดูแลระบบ'; end if;
+  end if;
+  if not exists (select 1 from public.machines where machine_no = new.machine_no and status <> 'Inactive' and checklist_template is not null) then
+    raise exception 'เครื่อง % ไม่ต้องตรวจประจำวัน', new.machine_no;
+  end if;
+  if exists (select 1 from public.checklist_runs where machine_no = new.machine_no and run_date = new.run_date) then raise exception 'เครื่อง % ตรวจแล้วในวันนั้น', new.machine_no; end if;
+  if exists (select 1 from public.checklist_idle where machine_no = new.machine_no and run_date = new.run_date) then return null; end if;   -- แจ้งซ้ำ: ใช้ของเดิม
+  new.created_at := now();
+  return new;
+end $$;
+drop trigger if exists checklist_idle_guard on public.checklist_idle;
+create trigger checklist_idle_guard before insert on public.checklist_idle for each row execute function public.checklist_idle_guard();
+alter table public.checklist_idle enable row level security;
+drop policy if exists ck_idle_read on public.checklist_idle;
+drop policy if exists ck_idle_insert on public.checklist_idle;
+drop policy if exists ck_idle_delete on public.checklist_idle;
+create policy ck_idle_read   on public.checklist_idle for select to authenticated using (public.cur_any());
+create policy ck_idle_insert on public.checklist_idle for insert to authenticated with check (public.cur_any());
+create policy ck_idle_delete on public.checklist_idle for delete to authenticated
+  using (public.cur_admin() or public.cur_role() = 'foreman_day' or (actor = public.my_email() and run_date = (now() at time zone 'Asia/Bangkok')::date));
+revoke all on public.checklist_idle from anon, authenticated;
+grant select, insert, delete on public.checklist_idle to authenticated;
 
 create or replace function public.checklist_tpl_stamp() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -192,7 +250,7 @@ grant execute on function public.ck_due(text, jsonb) to authenticated;
 -- แบบฟอร์มของเครื่องจาก QR (ไม่เปิดเผยอีเมลหรือข้อมูลอื่น)
 create or replace function public.qr_check_form(p_key text) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare m record; t record; r record;
+declare m record; t record; r record; i record;
 begin
   select x.* into m from public.machine_check_keys k join public.machines x on x.machine_no = k.machine_no where k.key = p_key and length(p_key) >= 20;
   if not found then return jsonb_build_object('error', 'QR นี้ใช้ไม่ได้แล้ว ขอ QR ใหม่จากผู้ดูแลระบบ'); end if;
@@ -201,7 +259,10 @@ begin
   select c.created_at, c.ng_count, coalesce(c.checker_name, u.full_name, 'ผู้ใช้ในระบบ') as who into r
     from public.checklist_runs c left join public.app_users u on u.email = c.actor
    where c.machine_no = m.machine_no and c.run_date = (now() at time zone 'Asia/Bangkok')::date;
-  return jsonb_build_object('machine_no', m.machine_no, 'machine_name', m.machine_name, 'location', m.location, 'cal_ban', public.cal_banned(m.machine_no), 'guides', public.guides_for(m.machine_no), 'state', public.machine_state(m.machine_no), 'docs', public.docs_names(m.machine_no), 'bookings', public.bookings_today(m.machine_no), 'reports', public.qr_reports_for(m.machine_no),
+  select c.created_at, coalesce(c.checker_name, u.full_name, 'ผู้ใช้ในระบบ') as who into i
+    from public.checklist_idle c left join public.app_users u on u.email = c.actor
+   where c.machine_no = m.machine_no and c.run_date = (now() at time zone 'Asia/Bangkok')::date;
+  return jsonb_build_object('idle', case when i.created_at is null then null else jsonb_build_object('by', i.who, 'at', i.created_at) end, 'can_idle', true, 'machine_no', m.machine_no, 'machine_name', m.machine_name, 'location', m.location, 'cal_ban', public.cal_banned(m.machine_no), 'guides', public.guides_for(m.machine_no), 'state', public.machine_state(m.machine_no), 'docs', public.docs_names(m.machine_no), 'bookings', public.bookings_today(m.machine_no), 'reports', public.qr_reports_for(m.machine_no),
     'template', case when t.id is null then null else jsonb_build_object('name', t.name, 'items',
       (select coalesce(jsonb_agg(e || jsonb_build_object('due', public.ck_due(m.machine_no, e)) order by o), '[]'::jsonb) from jsonb_array_elements(t.items) with ordinality x(e, o))) end,
     'done', case when r.created_at is null then null else jsonb_build_object('by', r.who, 'at', r.created_at, 'ng', r.ng_count) end);
@@ -243,6 +304,21 @@ begin
   perform set_config('capd.qr_check', '', true);
   return jsonb_build_object('ng', n);
 end $$;
+
+-- แจ้ง "วันนี้ไม่ใช้เครื่อง" จาก QR
+create or replace function public.qr_check_idle(p_key text, p_name text) returns void
+language plpgsql security definer set search_path = public as $$
+declare no text; nm text := btrim(coalesce(p_name, ''));
+begin
+  select machine_no into no from public.machine_check_keys where key = p_key and length(p_key) >= 20;
+  if no is null then raise exception 'QR นี้ใช้ไม่ได้แล้ว ขอ QR ใหม่จากผู้ดูแลระบบ'; end if;
+  if length(nm) < 2 or length(nm) > 60 then raise exception 'กรอกชื่อผู้แจ้ง (2–60 ตัวอักษร)'; end if;
+  perform set_config('capd.qr_check', no, true);
+  insert into public.checklist_idle(machine_no, checker_name) values (no, nm);
+  perform set_config('capd.qr_check', '', true);
+end $$;
+revoke execute on function public.qr_check_idle(text, text) from public;
+grant execute on function public.qr_check_idle(text, text) to anon, authenticated;
 
 -- ผู้ดูแลระบบออกรหัส QR ใหม่ (QR เดิมของเครื่องนั้นใช้ไม่ได้ทันที)
 create or replace function public.qr_check_reset(p_machine text) returns text

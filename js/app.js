@@ -221,15 +221,27 @@ const isMine = q => { const o = owner(q); return o.emails.includes(S.me.email) |
 const hasSapDesk = () => D.profiles.some(p => p.role === 'admin' && p.active !== false);
 
 /* ---------- data ---------- */
-async function loadAll() {
+// Supabase ส่งครั้งละไม่เกิน 1,000 แถว: อ่านต่อจนครบ (ไม่งั้นประวัติ / ไฟล์สำรองจะขาดโดยไม่รู้ตัว)
+async function pageAll(t, f = q => q, sel = '*') {
+  const out = []; let last = null;
+  for (;;) {
+    let q = f(sb.from(t).select(sel)).order('id', { ascending: false }); if (last != null) q = q.lt('id', last);
+    const { data, error } = await q; if (error) return { data: null, error };
+    out.push(...data); if (data.length < 1000) return { data: out, error: null };
+    last = data[data.length - 1].id;
+  }
+}
+const byAt = k => (a, b) => a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0;
+// quick = รีเฟรชอัตโนมัติ: อ่านผลตรวจใหม่เฉพาะ 2 วันล่าสุด ที่เหลือใช้ของเดิม
+async function loadAll(quick) {
   const [m, r, p, d] = await Promise.all([
     sb.from('machines').select('*').order('machine_no'),
-    sb.from('requests').select('*').order('created_at', { ascending: false }),
+    pageAll('requests'),
     sb.from('app_users').select('*').order('email'),
     sb.from('documents').select('*').order('created_at', { ascending: false })
   ]);
   for (const x of [m, r, p, d]) if (x.error) throw x.error;
-  D.machines = m.data; D.requests = r.data; D.docs = d.data;
+  D.machines = m.data; D.requests = r.data.sort((a, b) => byAt('created_at')(b, a)); D.docs = d.data;
   D.profiles = p.data;
   // คลังอะไหล่ + Vendor (v3.6) — ถ้ายังไม่ได้รัน SQL ให้เป็นรายการว่าง
   const [sp, vd] = await Promise.all([sb.from('spare_parts').select('*').order('part_no'), sb.from('vendors').select('*').order('name')]);
@@ -251,9 +263,15 @@ async function loadAll() {
   D.hasOps = !ms.error && !bk.error; D.states = ms.error ? {} : ms.data || {}; D.bookings = bk.data || []; D.shifts = sn.data || []; D.contracts = ct2.data || []; D.budgets = bg.data || []; D.reviews = vr.data || [];
   const qr = await sb.from('qr_reports').select('*').order('created_at', { ascending: false }); D.hasQrRep = !qr.error; D.qrReps = qr.data || [];
   const fp = await sb.from('floor_plans').select('*').order('sort'); D.hasMap = !fp.error; D.plans = fp.error ? [] : fp.data;
-  if (D.hasChecklist) { const d0 = new Date(); d0.setDate(d0.getDate() - 60); const cr = await sb.from('checklist_runs').select('*').gte('run_date', d0.toISOString().slice(0, 10)).order('created_at', { ascending: false }); D.ckRuns = cr.error ? [] : cr.data; } else D.ckRuns = [];
+  if (D.hasChecklist) {
+    const inc = quick === true && D.ckLoaded === S.me?.email, from = ckAdd(todayIso(), inc ? -1 : -60);
+    const [cr, ci] = await Promise.all([pageAll('checklist_runs', q => q.gte('run_date', from)), pageAll('checklist_idle', q => q.gte('run_date', ckAdd(todayIso(), -60)))]);
+    if (!cr.error) { D.ckRuns = [...cr.data, ...(inc ? D.ckRuns.filter(r => r.run_date < from) : [])].sort((a, b) => byAt('created_at')(b, a)); D.ckLoaded = S.me?.email; } else if (!inc) D.ckRuns = [];
+    D.hasIdle = !ci.error; D.ckIdle = ci.data || [];
+  } else { D.ckRuns = []; D.ckIdle = []; D.hasIdle = false; }
+  D.ckIx = null;
   // ประวัติทุกใบงาน (หน้า Flow / รายงาน) โหลดเมื่อเปิดหน้านั้นครั้งแรก แล้วรีเฟรชพร้อมข้อมูลอื่น
-  if (D.logsAll) { const lg = await sb.from('request_logs').select('request_id, at, action, actor').order('at'); if (!lg.error) D.logsAll = lg.data || []; }
+  if (D.logsAll) { const lg = await pageAll('request_logs', undefined, 'id, request_id, at, action, actor'); if (!lg.error) D.logsAll = lg.data.sort(byAt('at')); }
 }
 async function reload() {
   try {
@@ -432,7 +450,7 @@ function cats() {
     ['report', 'รายงาน', [['report', 'รายงานและสรุป', 'MTTR · Downtime · ค่าซ่อม · Export'], ['repeat', 'เครื่องเสียซ้ำ', 'เสียบ่อย · MTBF', repeatList().length], D.hasOps ? ['budget', 'งบประมาณ', 'PM · CAL · ซ่อม รายปี'] : null]]
   ].map(([k, l, it]) => [k, l, it.filter(Boolean)]);
 }
-const itemOn = it => S.view === it[0] && (!it[4] || (S.tab[it[4].split(':')[0]] || 'today') === it[4].split(':')[1]);
+const itemOn = it => S.view === it[0] && (!it[4] || (k => (S.tab.ck || 'today') === k || (k === 'today' && S.tab.ck !== 'forms'))(it[4].split(':')[1]));
 // หมวดของหน้าปัจจุบัน (ใบงาน/Flow อยู่ใต้งานซ่อม · Dashboard เครื่องอยู่ใต้ข้อมูลหลัก)
 function curCat() {
   const v = { detail: 'list', flow: 'list', scan: 'machine' }[S.view] || S.view;
@@ -610,7 +628,7 @@ function mSummary(m, open, plan, docs) {
   return `<div class="msum">
     ${cell('data-goto="mInfo"', 'สถานะตอนนี้', `<b><i class="dot ms-${st.k}"></i>${st.t}</b><small class="sub">${esc(st.d)}</small>`, 'ms-' + st.k + '-c')}
     ${cell('data-tabgo="mach:open"', 'ใบงานค้าง', `<b>${open.length} ใบ</b><small class="${late ? 'bad-t' : 'sub'}">${late ? 'เกินกำหนด ' + late + ' ใบ' : 'ไม่มีงานเกินกำหนด'}</small>`)}
-    ${cell(t ? 'data-tabgo="mach:ck"' : 'data-goto="mInfo"', 'ตรวจก่อนใช้งานวันนี้', !t ? '<b class="sub">ไม่มีแบบฟอร์ม</b><small class="sub">ผู้ดูแลระบบผูกแบบฟอร์มได้</small>' : r ? (r.ng_count ? `<b class="bad-t">NG ${r.ng_count} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>') + `<small class="sub">${esc(ckWho(r))} · ${hhmm(r.created_at)} น.</small>` : '<b>ยังไม่ตรวจ</b><small class="sub">สแกน QR ที่เครื่องเพื่อตรวจ</small>')}
+    ${cell(t ? 'data-tabgo="mach:ck"' : 'data-goto="mInfo"', 'ตรวจก่อนใช้งานวันนี้', !t ? '<b class="sub">ไม่มีแบบฟอร์ม</b><small class="sub">ผู้ดูแลระบบผูกแบบฟอร์มได้</small>' : r ? (r.ng_count ? `<b class="bad-t">NG ${r.ng_count} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>') + `<small class="sub">${esc(ckWho(r))} · ${hhmm(r.created_at)} น.</small>` : ckIdleBy(m.machine_no) ? '<b>วันนี้ไม่ใช้เครื่อง</b><small class="sub">ไม่นับเป็นขาดตรวจ</small>' : '<b>ยังไม่ตรวจ</b><small class="sub">สแกน QR ที่เครื่องเพื่อตรวจ</small>')}
     ${cell('data-goto="mInfo"', 'PM ครั้งถัดไป', due(pk('PM')))}
     ${cell(calShow(m) ? 'data-goto="mCal"' : 'data-goto="mDocs"', 'CAL / Certificate', pk('CAL') ? due(pk('CAL')) : cert ? `<b>${dmy(cert.valid_until)}</b><small class="sub">ใบ Cert ใช้ได้ถึง</small>` : '<b class="sub">ไม่มีแผน CAL</b><small class="sub">-</small>')}
   </div>`;
@@ -657,7 +675,7 @@ const VIEWS = {
     const crit = open.filter(q => sla(q)?.state === 'late').length, soon = rem.filter(q => daysLeft(q.due_date) <= 30).length;
     const pl = planList(), onTime = pl.filter(x => x.days >= 0).length;
     const apprN = D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
-    const ckTodo = D.hasChecklist ? ckMachines().filter(m => !ckToday(m.machine_no)).length : 0, ckNg = D.hasChecklist && canReport() ? ckNgOpen().length : 0;
+    const ckTodo = D.hasChecklist ? ckLeftToday().length : 0, ckNg = D.hasChecklist && canReport() ? ckNgOpen().length : 0;
     const sc = (ic, label, sub, attr, n, tone = '', c = 'work') => `<button class="sc ${tone}" data-hue="${c}" ${attr}><span class="sc-i">${ic}</span><span class="sc-t"><b>${label}</b><small>${sub}</small></span>${n ? `<i class="sc-n" data-count="${n}">${n}</i>` : ''}</button>`;
     const shortcuts = [
       sc(IC.qr, 'สแกน QR', 'แจ้งซ่อม · ตรวจ · ดูเครื่อง', 'data-scanqr', 0, 'sc-main'),
@@ -940,6 +958,7 @@ const VIEWS = {
       ${downRows.length ? `<div class="tbl-wrap"><table><thead><tr><th>เครื่อง</th><th>อาการ</th><th>หยุดมาแล้ว</th><th>กำลังรอ</th><th>ผู้ดำเนินการถัดไป</th><th>ความเร่งด่วน</th><th>กำหนดเสร็จ</th></tr></thead><tbody>
       ${downRows.map(q => `<tr class="click" data-open="${esc(q.id)}"><td><b class="mono">${esc(q.machine_no)}</b><br><span class="sub">${esc(M(q.machine_no).machine_name || '')}</span></td><td>${esc(String(q.symptom || '').slice(0, 70))}<br><span class="sub folio">${esc(q.id)}</span></td><td class="num">${dur(now - new Date(q.down_since || q.created_at))}</td><td><span class="pill s-wait">${esc(waitOf(q))}</span></td><td>${esc(ownerText(q))}</td><td><span class="u-${esc(q.urgency)}">${esc(q.urgency)}</span></td><td>${dueBadge(q) || '<span class="sub">ไม่นับกำหนด</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">ไม่มีเครื่องหยุดตอนนี้</div>'}
     </section>
+    ${ckDash(ms)}
     <div class="dash-2">
       <section class="box dash-sec"><h2>งานแจ้งซ่อม</h2>
         <div class="dash-kpi"><div><span>เปิดอยู่</span><b>${open.length}</b></div><div><span>เกินกำหนด</span><b class="${late.length ? 'u-Critical' : ''}">${late.length}</b></div><div><span>ปิดเดือนนี้</span><b>${closedMon}</b></div><div><span>เวลาซ่อมเฉลี่ย 30 วัน</span><b>${avgD ? avgD.toFixed(1) + ' วัน' : '-'}</b></div></div>
@@ -1100,6 +1119,7 @@ function tabs(group, list) {
 function bindTabs() {
   $$('[data-tabbtn]').forEach(b => b.onclick = () => {
     const [g, k] = b.dataset.tabbtn.split(':'); S.tab[g] = k;
+    if (b.dataset.tabbtn === 'ck:sum') { const y = window.scrollY; render(); window.scrollTo(0, y); return; }   // หน้าสรุปคำนวณเมื่อเปิดดูเท่านั้น
     $$(`[data-tabbtn^="${g}:"]`).forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', on); });
     $$(`[data-pane^="${g}:"]`).forEach(x => x.classList.toggle('on', x.dataset.pane === b.dataset.tabbtn));
     buildActbar();
@@ -1176,7 +1196,7 @@ const logsOf = id => (D.logsAll || []).filter(l => l.request_id === id);
 async function ensureLogs(force = false) {
   if (S.logsLoading || (D.logsAll && !force)) return;
   S.logsLoading = true;
-  try { const { data, error } = await sb.from('request_logs').select('request_id, at, action, actor').order('at'); if (!error) D.logsAll = data || []; }
+  try { const { data, error } = await pageAll('request_logs', undefined, 'id, request_id, at, action, actor'); if (!error) D.logsAll = data.sort(byAt('at')); }
   finally { S.logsLoading = false; }
   if (['flow', 'report'].includes(S.view)) render();
 }
@@ -2232,22 +2252,68 @@ const ckMachines = () => D.machines.filter(m => m.status !== 'Inactive' && ckOf(
 const CKF = { w: 'สัปดาห์ละครั้ง', m: 'เดือนละครั้ง' };
 const ckPeriod = f => { const d = new Date(todayIso() + 'T00:00:00'); if (f === 'm') d.setDate(1); else d.setDate(d.getDate() - (d.getDay() + 6) % 7); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const ckDue = (no, it) => !CKF[it.f] || !(D.ckRuns || []).some(r => r.machine_no === no && r.run_date >= ckPeriod(it.f) && (r.results || []).some(x => x.t === it.t));
-const ckToday = no => (D.ckRuns || []).find(r => r.machine_no === no && r.run_date === todayIso());
+const ckToday = no => ckIx().run.get(no + '|' + todayIso());
+// สถานะการตรวจของเครื่องในวันหนึ่ง: ok / ng = ตรวจแล้ว · idle = แจ้งไม่ใช้เครื่อง · down = เครื่องหยุดซ่อม · todo = วันนี้ยังไม่ตรวจ · miss = ไม่ได้ตรวจ · na = ยังไม่เริ่มใช้แบบฟอร์ม
+const ckAdd = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n); return localDay(d); };
+const ckRepair = q => !['pmcal', 'purchase'].includes(q.job_type) && q.status !== 'cancelled';
+function ckIx() {
+  if (D.ckIx) return D.ckIx;
+  const run = new Map(), idle = new Map(), down = {}; let first = null;
+  (D.ckRuns || []).forEach(r => { run.set(r.machine_no + '|' + r.run_date, r); if (!first || r.run_date < first) first = r.run_date; });
+  (D.ckIdle || []).forEach(r => idle.set(r.machine_no + '|' + r.run_date, r));
+  (D.requests || []).filter(q => q.machine_down && q.machine_no && ckRepair(q)).forEach(q => (down[q.machine_no] ||= []).push([localDay(q.down_since || q.created_at), OPEN(q.status) ? '9999' : localDay(q.end_at || q.updated_at)]));
+  return D.ckIx = { run, idle, down, first };
+}
+function ckCell(m, d) {
+  const no = m.machine_no, k = no + '|' + d, x = ckIx(), r = x.run.get(k), now = d === todayIso();
+  if (r) return r.ng_count ? 'ng' : 'ok'; if (x.idle.has(k)) return 'idle';
+  if ((x.down[no] || []).some(([a, b]) => a <= d && d <= b) || (now && D.states?.[no]?.k === 'down')) return 'down';
+  if (now) return 'todo';
+  const since = m.checklist_since || x.first; return !since || d < since ? 'na' : 'miss';
+}
+const ckLeftToday = () => ckMachines().filter(m => ckCell(m, todayIso()) === 'todo');
+const ckNeedToday = () => ckMachines().filter(m => !['idle', 'down'].includes(ckCell(m, todayIso())));   // เครื่องที่ต้องตรวจวันนี้ (ไม่นับที่ไม่ใช้ / หยุดซ่อม)
+const ckIdleBy = no => ckIx().idle.get(no + '|' + todayIso());
+const ckIdleWho = r => r.checker_name ? r.checker_name + ' (ผู้ช่วย · QR)' : nm(r.actor);
+const canIdleBack = () => is('foreman_day', 'admin');
+async function idleSave(nos, d, off, msg) {
+  const { error } = off ? await sb.from('checklist_idle').delete().eq('machine_no', nos[0]).eq('run_date', d) : await sb.from('checklist_idle').insert(nos.map(machine_no => ({ machine_no, run_date: d })));
+  if (error) { fail(error); return false; } closeModal(); toast(msg); await reload(); return true;
+}
+function idleAsk(no, d = todayIso()) {
+  const row = ckIx().idle.get(no + '|' + d), now = d === todayIso();
+  modal(`<h2>${row ? 'ยกเลิก “ไม่ใช้เครื่อง”' : now ? 'วันนี้ไม่ใช้เครื่อง' : 'ไม่ได้ใช้เครื่อง'} · ${esc(no)}</h2><p>${esc(M(no).machine_name || '')} · ${dmy(d)}</p>
+    <p class="sub">${row ? `แจ้งโดย ${esc(ckIdleWho(row))} · ${fd(row.created_at)}` : now ? 'วันนี้จะไม่นับเครื่องนี้เป็นขาดตรวจ · ถ้าจะใช้เครื่องภายหลัง ต้องตรวจก่อนใช้งานตามปกติ' : 'วันนั้นจะไม่นับเป็นขาดตรวจ · ใช้เมื่อเครื่องไม่ได้เดินจริงเท่านั้น'}</p>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="idGo">${row ? 'ยกเลิกการแจ้ง' : 'ยืนยัน ไม่ใช้เครื่อง'}</button><button class="btn ghost" data-close>ปิด</button></div>`);
+  $('#idGo').onclick = async e => { const b = e.currentTarget; b.disabled = true; if (!await idleSave([no], d, !!row, row ? 'ยกเลิกแล้ว · ต้องตรวจเครื่องตามปกติ' : 'บันทึกแล้ว · ไม่นับเป็นขาดตรวจ')) b.disabled = false; };
+}
+// ทั้งวัน (เช่น วันหยุด): ทุกเครื่องที่ไม่มีผลตรวจในวันนั้น
+function idleDay(d) {
+  const nos = ckMachines().filter(ckTypeOn).filter(m => ['miss', 'todo'].includes(ckCell(m, d))).map(m => m.machine_no); if (!nos.length) return toast('วันนั้นไม่มีเครื่องที่ขาดตรวจ');
+  modal(`<h2>ไม่ใช้เครื่องทั้งวัน · ${dmy(d)}</h2><p>ใช้กับวันหยุด หรือวันที่ไม่ได้เดินเครื่อง</p><p>จะทำเครื่องหมาย <b>${nos.length} เครื่อง</b> ที่ไม่มีผลตรวจในวันนั้น</p><p class="sub">${nos.slice(0, 12).map(esc).join(', ')}${nos.length > 12 ? ` และอีก ${nos.length - 12} เครื่อง` : ''}</p>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="idGo">ยืนยัน ${nos.length} เครื่อง</button><button class="btn ghost" data-close>ปิด</button></div>`);
+  $('#idGo').onclick = async e => { const b = e.currentTarget; b.disabled = true; if (!await idleSave(nos, d, false, `บันทึกแล้ว ${nos.length} เครื่อง`)) b.disabled = false; };
+}
 const ckNgToday = () => ckMachines().filter(m => ckToday(m.machine_no)?.ng_count).length;
 const hhmm = v => { const d = new Date(v); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const ckStat = m => { const r = ckToday(m.machine_no); return r ? (r.ng_count ? `<span class="pill s-rej">NG ${r.ng_count} ข้อ</span>${ckNgOpen().includes(r) ? ' <span class="pill s-wait">ยังไม่แจ้งซ่อม</span>' : ''}` : '<span class="pill s-confirm">ตรวจแล้ว ปกติ</span>') : '<span class="pill s-wait">ยังไม่ตรวจ</span>'; };
+const ckStat = m => { const r = ckToday(m.machine_no); return r ? (r.ng_count ? `<span class="pill s-rej">NG ${r.ng_count} ข้อ</span>${ckNgOpen().includes(r) ? ' <span class="pill s-wait">ยังไม่แจ้งซ่อม</span>' : ''}` : '<span class="pill s-confirm">ตรวจแล้ว ปกติ</span>') : { idle: '<span class="pill s-queue">วันนี้ไม่ใช้เครื่อง</span>', down: '<span class="pill s-queue">หยุดซ่อม</span>' }[ckCell(m, todayIso())] || '<span class="pill s-wait">ยังไม่ตรวจ</span>'; };
 const ckWho = r => r.checker_name ? r.checker_name + ' (ผู้ช่วย · QR)' : nm(r.actor);
 // ผลตรวจวันนี้ที่พบ NG แต่ยังไม่มีใบแจ้งซ่อมของเครื่องนั้นหลังเวลาตรวจ
 const ckNgOpen = () => (D.ckRuns || []).filter(r => r.run_date === todayIso() && r.ng_count && !D.requests.some(q => q.machine_no === r.machine_no && q.job_type !== 'pmcal' && new Date(q.created_at) >= new Date(r.created_at)));
 const ckQ = m => esc((m.machine_no + ' ' + (m.machine_name || '') + ' ' + (m.location || '')).toLowerCase());
 function ckCard(m) {
   if (!D.hasChecklist || !ckOf(m) || m.status === 'Inactive') return '';
-  const r = ckToday(m.machine_no), t = ckOf(m);
+  const r = ckToday(m.machine_no), t = ckOf(m), id = ckIdleBy(m.machine_no);
   return `<section class="ck-card ${r ? (r.ng_count ? 'ng' : 'ok') : ''}">
     <div class="ck-c1"><b>ตรวจก่อนใช้งานวันนี้</b><span class="sub">แบบฟอร์ม ${esc(t.name)} · ${t.items.length} ข้อ</span></div>
     ${r ? `<div class="ck-c1">${r.ng_count ? `<b class="bad-t">พบ NG ${r.ng_count} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>'}<span class="sub">โดย ${esc(ckWho(r))} · ${hhmm(r.created_at)} น.</span></div><button class="btn ghost" data-ckview="${r.id}">ดูผลตรวจ</button>`
-      : `<button class="btn" data-ck="${esc(m.machine_no)}">${IC.checks}<span>ตรวจก่อนใช้งาน</span></button>`}
+      : `${id ? `<div class="ck-c1"><b>วันนี้ไม่ใช้เครื่อง</b><span class="sub">แจ้งโดย ${esc(ckIdleWho(id))} · ${hhmm(id.created_at)} น.</span></div>` : ''}<button class="btn" data-ck="${esc(m.machine_no)}">${IC.checks}<span>ตรวจก่อนใช้งาน</span></button>${idleBtn(m)}`}
   </section>`;
+}
+// ปุ่มแจ้งไม่ใช้เครื่อง / ยกเลิก (ยกเลิกได้: คนที่แจ้ง · Foreman Day · ผู้ดูแลระบบ)
+function idleBtn(m, sm = '') {
+  if (!D.hasIdle || ckToday(m.machine_no)) return ''; const id = ckIdleBy(m.machine_no);
+  return id ? (id.actor === S.me.email || canIdleBack() ? `<button class="btn ghost ${sm}" data-idle="${esc(m.machine_no)}">ยกเลิก “ไม่ใช้เครื่อง”</button>` : '') : `<button class="btn ghost ${sm}" data-idle="${esc(m.machine_no)}">${sm ? 'ไม่ใช้วันนี้' : 'วันนี้ไม่ใช้เครื่อง'}</button>`;
 }
 function ckHistory(no) {
   const rs = (D.ckRuns || []).filter(r => r.machine_no === no);
@@ -2357,17 +2423,25 @@ async function qcPage() {
   const doneBox = d => `<div class="qc-card qc-done ${d.ng ? 'ng' : 'ok'}">${head}<div class="qc-res">${d.ng ? `<b class="bad-t">พบ NG ${d.ng} ข้อ</b>` : '<b class="ok-t">ปกติทุกข้อ</b>'}<span>ตรวจแล้ววันนี้ โดย ${esc(d.by)} · ${hhmm(d.at)} น.</span></div>
     ${d.ng ? '<p class="qc-warn">แจ้งหัวหน้างานทันที และอย่าเดินเครื่องจนกว่าจะได้รับอนุญาต · ผลตรวจขึ้นในระบบให้ Foreman Shift แจ้งซ่อมต่อแล้ว</p>' : f.cal_ban || (f.state && f.state.k !== 'ok') ? '' : '<p class="sub">ใช้งานเครื่องได้ตามปกติ</p>'}</div>${gl}`;
   if (f.done) return shell(doneBox(f.done));
+  const idleTxt = x => `<div class="qc-idle"><b>วันนี้แจ้งไม่ใช้เครื่องแล้ว</b><span>โดย ${esc(x.by)} · ${hhmm(x.at)} น. · ถ้าจะใช้เครื่อง ต้องตรวจก่อนด้านล่าง</span></div>`;
   if (!f.template) return shell(`<div class="qc-card">${head}<div class="empty">เครื่องนี้ยังไม่มีแบบฟอร์มตรวจประจำวัน</div></div>${gl}`);
   const all = f.template.items || [], items = all.filter(it => it.due !== false); let nm0 = '';
   if (!items.length) return shell(`<div class="qc-card">${head}<div class="empty">รอบนี้ตรวจครบทุกหัวข้อแล้ว</div></div>${gl}`); try { nm0 = localStorage.getItem(QC_NAME) || ''; } catch (e) {}
-  shell(`<div class="qc-card">${head}<span class="sub">แบบฟอร์ม ${esc(f.template.name)} · ${items.length} ข้อ${all.length > items.length ? ` (อีก ${all.length - items.length} ข้อ ตรวจแล้วในรอบสัปดาห์ / เดือนนี้)` : ''}</span>${D.guides.length ? '<button type="button" class="btn ghost" style="margin-top:10px" onclick="document.getElementById(\'qcG\').scrollIntoView({behavior:\'smooth\'})">เครื่องมีปัญหา? ดูวิธีแก้</button>' : ''}</div>
-    <div class="qc-card"><div class="field"><label for="qcName">ชื่อผู้ตรวจ <span class="req">*</span></label><input id="qcName" class="inp" maxlength="60" autocomplete="name" placeholder="ชื่อ-นามสกุล หรือชื่อเล่น" value="${esc(nm0)}" data-ckupd></div></div>
+  shell(`<div class="qc-card">${head}<div id="qcIdleBox">${f.idle ? idleTxt(f.idle) : ''}</div><span class="sub">แบบฟอร์ม ${esc(f.template.name)} · ${items.length} ข้อ${all.length > items.length ? ` (อีก ${all.length - items.length} ข้อ ตรวจแล้วในรอบสัปดาห์ / เดือนนี้)` : ''}</span>${D.guides.length ? '<button type="button" class="btn ghost" style="margin-top:10px" onclick="document.getElementById(\'qcG\').scrollIntoView({behavior:\'smooth\'})">เครื่องมีปัญหา? ดูวิธีแก้</button>' : ''}</div>
+    <div class="qc-card"><div class="field"><div class="qc-nm"><label for="qcName">ชื่อผู้ตรวจ <span class="req">*</span></label>${f.can_idle && !f.idle ? '<button type="button" class="btn ghost sm" id="qcIdle">วันนี้ไม่ใช้เครื่อง</button>' : ''}</div><input id="qcName" class="inp" maxlength="60" autocomplete="name" placeholder="ชื่อ-นามสกุล หรือชื่อเล่น" value="${esc(nm0)}" data-ckupd></div></div>
     <div class="qc-card">${items.some(i => i.k !== 'num') ? '<button class="btn ghost sm" id="ckAllOk">ข้อที่ยังไม่เลือก → OK ทั้งหมด</button>' : ''}${ckItems(items)}
     <div class="field"><label for="ckNote">หมายเหตุ (ถ้ามี)</label><textarea id="ckNote" class="inp" rows="2"></textarea></div></div>
     ${gl}
     <div class="qc-go"><button class="btn" id="ckGo" disabled>บันทึกผลตรวจ</button><span class="sub" id="ckLeft"></span></div>`);
   const nameOk = () => $('#qcName').value.trim().length >= 2;
   const st = ckWire(items, nameOk);
+  $('#qcIdle') && ($('#qcIdle').onclick = async e => {
+    const b = e.currentTarget, name = $('#qcName').value.trim(); if (!nameOk()) { $('#qcName').focus(); return toast('กรอกชื่อก่อน'); }
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'กดอีกครั้งเพื่อยืนยัน'; return; }
+    b.disabled = true; const { error } = await sb.rpc('qr_check_idle', { p_key: QC_KEY, p_name: name }); if (error) { b.disabled = false; return fail(error); }
+    try { localStorage.setItem(QC_NAME, name); } catch (x) {}
+    $('#qcIdleBox').innerHTML = idleTxt({ by: name, at: new Date().toISOString() }); b.remove(); toast('บันทึกแล้ว · วันนี้ไม่ใช้เครื่อง'); window.scrollTo(0, 0);
+  });
   $('#ckGo').onclick = async () => {
     const go = $('#ckGo'); go.disabled = true;
     try {
@@ -2390,12 +2464,12 @@ function ckForm(no) {
   modal(`<div class="h-row" style="margin:0 0 4px"><h2 style="margin:0;flex:1">ตรวจก่อนใช้งาน · ${esc(no)}</h2><button class="btn ghost" data-close>ปิด</button></div>
     <p class="sub" style="margin-top:0">${esc(m.machine_name || '')} · ${esc(t.name)} · ${dmy(todayIso())} · ผู้ตรวจ ${esc(nm(S.me.email))}${skipped ? ` · อีก ${skipped} ข้อ ตรวจแล้วในรอบสัปดาห์ / เดือนนี้` : ''}</p>
     ${calBanBox(m)}
-    ${items.some(i => i.k !== 'num') ? '<button class="btn ghost sm" id="ckAllOk">ข้อที่ยังไม่เลือก → OK ทั้งหมด</button>' : ''}
+    ${items.some(i => i.k !== 'num') ? '<button class="btn ghost sm" id="ckAllOk">ข้อที่ยังไม่เลือก → OK ทั้งหมด</button>' : ''}${idleBtn(m, 'sm')}
     ${ckItems(items)}
     <div class="field"><label for="ckNote">หมายเหตุ (ถ้ามี)</label><textarea id="ckNote" class="inp" rows="2"></textarea></div>
     <div class="field"><label for="ckPh">แนบรูป (ถ้ามี · ไม่เกิน 3 รูป)</label><input id="ckPh" type="file" accept="image/*" multiple></div>
     <div class="btns" style="margin-top:12px"><button class="btn" id="ckGo" disabled>บันทึกผลตรวจ</button><span class="sub" id="ckLeft"></span></div>`, 'wide');
-  const st = ckWire(items);
+  const st = ckWire(items); $('#modal [data-idle]') && ($('#modal [data-idle]').onclick = () => { closeModal(); idleAsk(no); });
   $('#ckGo').onclick = async () => {
     const go = $('#ckGo'); go.disabled = true;
     try {
@@ -2409,6 +2483,10 @@ function ckForm(no) {
     } catch (e) { go.disabled = false; fail(e); }
   };
 }
+function ckToJob(r) {
+  S.prefill = r.machine_no; S.prefillSym = 'ตรวจก่อนใช้งาน ' + dmy(r.run_date) + ' พบ NG: ' + r.results.filter(x => !x.ok).map(x => x.t + (x.k === 'num' ? ` (${x.v} ${x.u || ''})` : '') + (x.note ? ` — ${x.note}` : '')).join(' / ');
+  closeModal(); S.view = 'new'; render(); window.scrollTo(0, 0);
+}
 function ckView(id) {
   const r = (D.ckRuns || []).find(x => String(x.id) === String(id)); if (!r) return;
   const m = M(r.machine_no);
@@ -2416,13 +2494,10 @@ function ckView(id) {
     <p class="sub" style="margin-top:0">${esc(m.machine_name || '')} · ${esc(r.template_name || '')} · โดย ${esc(ckWho(r))} ${hhmm(r.created_at)} น. · ${r.ng_count ? `<b class="bad-t">NG ${r.ng_count} ข้อ</b>` : 'ปกติทุกข้อ'}</p>
     <ol class="ck-list ro">${(r.results || []).map(x => `<li class="ck-it ${x.ok ? 'is-ok' : 'is-ng'}"><div class="ck-q">${esc(x.t)}${x.note ? `<div class="sub bad-t">${esc(x.note)}</div>` : ''}</div><div class="ck-a"><b>${x.k === 'num' ? `${esc(String(x.v))} ${esc(x.u || '')}` : x.ok ? 'OK' : 'NG'}</b>${x.k === 'num' && !x.ok ? ' <span class="sub">นอกเกณฑ์</span>' : ''}</div></li>`).join('')}</ol>
     ${r.note ? `<p><b>หมายเหตุ:</b> ${esc(r.note)}</p>` : ''}
-    ${r.ng_count && canReport() && r.run_date === todayIso() ? `<div class="btns" style="margin:10px 0"><button class="btn" id="ckReport">${IC.new}<span>แจ้งซ่อมจากข้อ NG</span></button><span class="sub">กรอกเครื่องและอาการให้ แก้ไขได้ก่อนส่ง</span></div>` : ''}
+    ${r.ng_count && canReport() && (D.ckRuns.find(x => x.machine_no === r.machine_no) || {}).id === r.id ? `<div class="btns" style="margin:10px 0"><button class="btn" id="ckReport">${IC.new}<span>แจ้งซ่อมจากข้อ NG</span></button><span class="sub">กรอกเครื่องและอาการให้ แก้ไขได้ก่อนส่ง</span></div>` : ''}
     ${(r.photos || []).length ? `<div class="ck-phs">${r.photos.map(ph => imgTag(ph, 'รูปประกอบผลตรวจ')).join('')}</div>` : ''}
     ${isAdmin() ? `<div class="btns" style="margin-top:12px"><button class="btn ghost sm bad-t" id="ckDel">ลบผลตรวจนี้</button><span class="sub">ลบแล้วตรวจใหม่ได้ในวันเดียวกัน</span></div>` : ''}`, 'wide');
-  $('#ckReport') && ($('#ckReport').onclick = () => {
-    S.prefill = r.machine_no; S.prefillSym = 'ตรวจก่อนใช้งาน ' + dmy(r.run_date) + ' พบ NG: ' + r.results.filter(x => !x.ok).map(x => x.t + (x.k === 'num' ? ` (${x.v} ${x.u || ''})` : '') + (x.note ? ` — ${x.note}` : '')).join(' / ');
-    closeModal(); S.view = 'new'; render(); window.scrollTo(0, 0);
-  });
+  $('#ckReport') && ($('#ckReport').onclick = () => ckToJob(r));
   $('#ckDel') && ($('#ckDel').onclick = async e => {
     const b = e.currentTarget; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'ยืนยันลบ?'; return; }
     const { error } = await sb.from('checklist_runs').delete().eq('id', r.id); if (error) return fail(error);
@@ -2431,26 +2506,76 @@ function ckView(id) {
 }
 function ckBox() {
   if (!D.hasChecklist) return ''; const ms = ckMachines(); if (!ms.length) return '';
-  const done = ms.filter(m => ckToday(m.machine_no)), ng = done.filter(m => ckToday(m.machine_no).ng_count).length;
-  return `<section class="box ck-box"><h3>ตรวจก่อนใช้งานวันนี้</h3><div class="ck-sum"><b data-count="${done.length}">${done.length}</b><span>/ ${ms.length} เครื่อง</span>${ng ? `<span class="pill s-rej">NG ${ng} เครื่อง</span>` : ''}</div><div class="btns"><button class="btn ghost sm" data-nav="checks">ดูรายละเอียด</button>${D.hasMap && D.plans.length ? `<button class="btn ghost sm" data-nav="map">${IC.map}<span>ดูบนแผนผัง</span></button>` : ''}</div></section>`;
+  const done = ms.filter(m => ckToday(m.machine_no)), ng = done.filter(m => ckToday(m.machine_no).ng_count).length, off = ms.length - ckNeedToday().length;
+  return `<section class="box ck-box"><h3>ตรวจก่อนใช้งานวันนี้</h3><div class="ck-sum"><b data-count="${done.length}">${done.length}</b><span>/ ${ms.length - off} เครื่อง</span>${ng ? `<span class="pill s-rej">NG ${ng} เครื่อง</span>` : ''}${off ? `<span class="sub">ไม่ใช้ / หยุดซ่อม ${off}</span>` : ''}</div><div class="btns"><button class="btn ghost sm" data-nav="checks">ดูรายละเอียด</button>${D.hasMap && D.plans.length ? `<button class="btn ghost sm" data-nav="map">${IC.map}<span>ดูบนแผนผัง</span></button>` : ''}</div></section>`;
 }
 function ckPage() {
   if (!D.hasChecklist) return `<div class="h-row"><h1>ตรวจเครื่องประจำวัน</h1></div><div class="empty">ยังไม่ได้เปิดใช้ · ผู้ดูแลระบบ รัน supabase/install.sql ใน Supabase</div>`;
   const ms = ckMachines().sort((a, b) => (!!ckToday(a.machine_no)) - (!!ckToday(b.machine_no)) || a.machine_no.localeCompare(b.machine_no));
   const done = ms.filter(m => ckToday(m.machine_no)).length;
-  const today = `<div class="fbar"><label class="sr" for="ckq">ค้นหาเครื่อง</label><input id="ckq" class="search" placeholder="ค้นหาเครื่อง" value="${esc(S.ckq || '')}"></div>` + (ms.length ? `<div class="tbl-wrap"><table><thead><tr><th>เครื่อง</th><th>แบบฟอร์ม</th><th>วันนี้</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${ms.map(m => { const r = ckToday(m.machine_no); return `<tr data-q="${ckQ(m)}"><td><a href="?m=${encodeURIComponent(m.machine_no)}" class="folio" data-scan="${esc(m.machine_no)}">${esc(m.machine_no)}</a> ${esc(m.machine_name || '')}<br><span class="sub">${esc(m.location || '')}</span></td><td>${esc(ckOf(m).name)}</td><td>${ckStat(m)}</td><td>${r ? `${esc(ckWho(r))}<br><span class="sub">${hhmm(r.created_at)} น.</span>` : '<span class="sub">-</span>'}</td><td>${r ? `<button class="btn ghost sm" data-ckview="${r.id}">ดูผล</button>` : `<button class="btn sm" data-ck="${esc(m.machine_no)}">ตรวจ</button>`}</td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty">ยังไม่มีเครื่องที่ต้องตรวจประจำวัน${isAdmin() ? ' · ไปที่แท็บ “แบบฟอร์ม” แล้วเลือกเครื่องที่ใช้แบบฟอร์มนั้น' : ''}</div>`);
+  const today = `<div class="fbar"><label class="sr" for="ckq">ค้นหาเครื่อง</label><input id="ckq" class="search" placeholder="ค้นหาเครื่อง" value="${esc(S.ckq || '')}"></div>` + (ms.length ? `<div class="tbl-wrap"><table><thead><tr><th>เครื่อง</th><th>แบบฟอร์ม</th><th>วันนี้</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${ms.map(m => { const r = ckToday(m.machine_no); return `<tr data-q="${ckQ(m)}"><td><a href="?m=${encodeURIComponent(m.machine_no)}" class="folio" data-scan="${esc(m.machine_no)}">${esc(m.machine_no)}</a> ${esc(m.machine_name || '')}<br><span class="sub">${esc(m.location || '')}</span></td><td>${esc(ckOf(m).name)}</td><td>${ckStat(m)}</td><td>${r ? `${esc(ckWho(r))}<br><span class="sub">${hhmm(r.created_at)} น.</span>` : '<span class="sub">-</span>'}</td><td>${r ? `<button class="btn ghost sm" data-ckview="${r.id}">ดูผล</button>` : `<button class="btn sm" data-ck="${esc(m.machine_no)}">ตรวจ</button> ${idleBtn(m, 'sm')}`}</td></tr>`; }).join('')}</tbody></table></div>` : `<div class="empty">ยังไม่มีเครื่องที่ต้องตรวจประจำวัน${isAdmin() ? ' · ไปที่แท็บ “แบบฟอร์ม” แล้วเลือกเครื่องที่ใช้แบบฟอร์มนั้น' : ''}</div>`);
   const runs = (D.ckRuns || []).filter(r => !S.ckNg || r.ng_count);
   const hist = `<div class="fbar"><label><input type="checkbox" id="ckNg" ${S.ckNg ? 'checked' : ''}> แสดงเฉพาะที่มี NG</label></div>` + (runs.length ? `<div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>เครื่อง</th><th>ผล</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${runs.map(r => `<tr><td class="num">${dmy(r.run_date)} · ${hhmm(r.created_at)}</td><td><b class="mono">${esc(r.machine_no)}</b> ${esc(M(r.machine_no).machine_name || '')}</td><td>${r.ng_count ? `<span class="pill s-rej">NG ${r.ng_count} ข้อ</span>` : '<span class="pill s-confirm">ปกติ</span>'}</td><td>${esc(ckWho(r))}</td><td><button class="btn ghost sm" data-ckview="${r.id}">ดู</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">ยังไม่มีผลตรวจ</div>');
   const forms = `<div class="ck-tpls">${(D.ckTpl || []).map(t => { const n = D.machines.filter(m => m.checklist_template === t.id).length; return `<div class="card ck-tpl"><h3>${esc(t.name)}</h3><span class="sub">${t.items.length} ข้อ · ใช้กับ ${n} เครื่อง</span><ol>${t.items.slice(0, 4).map(i => `<li>${esc(i.t)}${i.k === 'num' ? ` <span class="sub">(${esc(i.u || 'ตัวเลข')})</span>` : ''}</li>`).join('')}${t.items.length > 4 ? `<li class="sub">… อีก ${t.items.length - 4} ข้อ</li>` : ''}</ol><button class="btn ghost sm" data-cktpl="${esc(t.id)}">${isAdmin() ? 'แก้ไข / เลือกเครื่อง' : 'ดูทั้งหมด'}</button></div>`; }).join('')}</div>${isAdmin() ? `<div class="btns" style="margin-top:12px"><button class="btn" data-cktpl="">+ แบบฟอร์มใหม่</button>${(D.ckTpl || []).length ? '<button class="btn ghost" data-ckfx="">Export แบบฟอร์มทั้งหมด (Excel)</button>' : ''}</div>` : ''}`;
-  return `<div class="h-row"><h1>ตรวจเครื่องประจำวัน</h1><span class="sub">วันนี้ ${done} / ${ms.length} เครื่อง</span>${moreMenu(['<button class="mi" data-ckx="0">Export ผลตรวจ เดือนนี้ (Excel)</button>', '<button class="mi" data-ckx="1">Export ผลตรวจ เดือนก่อน (Excel)</button>'])}</div>
-    ${tabs('ck', [['today', 'วันนี้', today, ms.length - done], ['hist', 'ประวัติ 60 วัน', hist], ['forms', 'แบบฟอร์ม', forms, (D.ckTpl || []).length]])}`;
+  return `<div class="h-row"><h1>ตรวจเครื่องประจำวัน</h1><span class="sub">วันนี้ ${done} / ${ckNeedToday().length} เครื่อง</span>${moreMenu(['<button class="mi" data-ckx="0">Export ผลตรวจ เดือนนี้ (Excel)</button>', '<button class="mi" data-ckx="1">Export ผลตรวจ เดือนก่อน (Excel)</button>'])}</div>
+    ${tabs('ck', [['today', 'วันนี้', today, ckLeftToday().length], ['sum', 'สรุป', S.tab.ck === 'sum' ? ckSum() : ''], ['hist', 'ประวัติ 60 วัน', hist], ['forms', 'แบบฟอร์ม', forms, (D.ckTpl || []).length]])}`;
+}
+/* สรุปการตรวจ: วันนี้ · NG ที่ยังไม่แจ้งซ่อม · ตารางเครื่อง × วัน · ข้อที่ NG บ่อย · % ตรวจครบ */
+const ckTypeOn = m => !S.ckT || (m.machine_type || 'อื่นๆ') === S.ckT;
+// ตรวจครบ % = ตรวจแล้ว / (ตรวจแล้ว + ไม่ได้ตรวจ) · ไม่นับวันที่ไม่ใช้เครื่อง หยุดซ่อม และวันนี้ที่ยังไม่ตรวจ
+function ckPct(ms, days) { let ok = 0, miss = 0; ms.forEach(m => days.forEach(d => { const c = ckCell(m, d); if (c === 'ok' || c === 'ng') ok++; else if (c === 'miss') miss++; })); return { ok, miss, pct: ok + miss ? Math.round(ok / (ok + miss) * 100) : null }; }
+const ckBack = n => Array.from({ length: n }, (_, i) => ckAdd(todayIso(), i - n + 1));
+// ผลตรวจล่าสุดของเครื่องยังเป็น NG และไม่มีใบแจ้งซ่อมหลังจากนั้น · job = ใบงานเดิมที่ยังเปิดอยู่ (อาจเป็นเรื่องเดียวกัน)
+function ckNgWait(ms) {
+  const from = ckAdd(todayIso(), -29);
+  return ms.map(m => { const r = (D.ckRuns || []).find(x => x.machine_no === m.machine_no); if (!r || !r.ng_count || r.run_date < from) return null;
+    const js = D.requests.filter(q => q.machine_no === m.machine_no && ckRepair(q)); if (js.some(q => new Date(q.created_at) >= new Date(r.created_at))) return null;
+    return { m, r, job: js.find(q => OPEN(q.status)) }; }).filter(Boolean).sort((a, b) => !!a.job - !!b.job || byAt('created_at')(a.r, b.r));
+}
+const CKC = { ok: ['✓', 'ปกติ'], ng: ['', 'พบ NG'], miss: ['', 'ไม่ได้ตรวจ'], todo: ['', 'วันนี้ยังไม่ตรวจ'], idle: ['–', 'ไม่ใช้เครื่อง'], down: ['ซ', 'หยุดซ่อม'], na: ['', 'ยังไม่เริ่มใช้แบบฟอร์ม'] };
+function ckSum() {
+  const all = ckMachines(); if (!all.length) return '<div class="empty">ยังไม่มีเครื่องที่ต้องตรวจประจำวัน</div>';
+  const types = [...new Set(all.map(m => m.machine_type || 'อื่นๆ'))].sort((a, b) => a.localeCompare(b, 'th')); if (S.ckT && !types.includes(S.ckT)) S.ckT = '';
+  const ms = all.filter(ckTypeOn), days = ckBack(30), td = todayIso(), c = { ok: 0, ng: 0, todo: 0, idle: 0, down: 0 }; ms.forEach(m => c[ckCell(m, td)]++);
+  const done = c.ok + c.ng, need = done + c.todo, left = ms.filter(m => ckCell(m, td) === 'todo'), back = D.hasIdle && canIdleBack();
+  const tile = (l, v, h, t = '') => `<div class="dash-tile"><span>${l}</span><b class="${t}">${v}</b><small>${h}</small></div>`;
+  const s1 = `<section class="box dash-sec"><h2>วันนี้ · ${dmy(td)}</h2><div class="dash-tiles ck-t4">${tile('ตรวจแล้ว', `${done} / ${need}`, need ? Math.round(done / need * 100) + '% ของเครื่องที่ต้องตรวจ' : 'ไม่มีเครื่องที่ต้องตรวจ')}${tile('ยังไม่ตรวจ', c.todo, 'เครื่อง')}${tile('พบ NG', c.ng, 'เครื่อง', c.ng ? 'bad-t' : '')}${tile('ไม่นับวันนี้', c.idle + c.down, `ไม่ใช้เครื่อง ${c.idle} · หยุดซ่อม ${c.down}`)}</div>
+    ${left.length ? `<h3 class="sec">เครื่องที่ยังไม่ตรวจ</h3><div class="ck-left">${left.slice(0, 20).map(m => `<button class="btn ghost sm" data-ck="${esc(m.machine_no)}" title="${esc(m.machine_name || '')}">${esc(m.machine_no)}</button>`).join('')}${left.length > 20 ? `<button class="btn ghost sm" data-tabgo="ck:today">และอีก ${left.length - 20} เครื่อง</button>` : ''}</div>` : ''}</section>`;
+  const w = ckNgWait(ms), wn = w.filter(x => !x.job).length;
+  const s2 = `<section class="box dash-sec"><div class="dash-h"><h2>NG ที่ยังไม่แจ้งซ่อม (${wn})</h2><span class="sub">ผลตรวจล่าสุดยังเป็น NG ใน 30 วัน</span></div>${wn ? '' : '<div class="empty">ไม่มี NG ที่ยังไม่แจ้งซ่อม</div>'}${w.length ? `<div class="ck-ngs">${w.map(({ m, r, job }, i) => (i === wn ? `<h3 class="sec">NG ที่เครื่องมีใบงานเปิดอยู่ก่อนแล้ว (${w.length - wn})</h3>` : '') + `<div class="ck-ngr"><div><b class="mono">${esc(m.machine_no)}</b> ${esc(m.machine_name || '')}<span class="bad-t">${esc(r.results.filter(x => !x.ok).map(x => x.t + (x.note ? ' — ' + x.note : '')).join(' / '))}</span><small class="sub">ตรวจ ${dmy(r.run_date)} · ${esc(ckWho(r))}${job ? ` · ดูว่าเป็นเรื่องเดียวกับใบงานเดิมไหม ถ้าไม่ใช่ ให้แจ้งซ่อมใหม่` : ''}</small></div><div class="btns">${job ? `<button class="btn ghost sm" data-open="${esc(job.id)}">${esc(job.id)}</button>` : ''}<button class="btn ghost sm" data-ckview="${r.id}">ดูผล</button>${canReport() ? `<button class="btn ${job ? 'ghost' : ''} sm" data-ckjob="${r.id}">แจ้งซ่อม</button>` : ''}</div></div>`).join('')}</div>` : ''}</section>`;
+  const st = new Map(ms.map(m => [m.machine_no, { ...ckPct([m], days), ng: days.filter(d => ckCell(m, d) === 'ng').length }])), g = m => st.get(m.machine_no), so = S.ckS || 'miss';
+  const rows = ms.slice().sort((a, b) => (so === 'miss' ? g(b).miss - g(a).miss : so === 'ng' ? g(b).ng - g(a).ng : 0) || a.machine_no.localeCompare(b.machine_no));
+  const cell = (m, d) => { const k = ckCell(m, d), r = ckIx().run.get(m.machine_no + '|' + d), t = `${m.machine_no} · ${dmy(d)} · ${CKC[k][1]}${k === 'ng' ? ` ${r.ng_count} ข้อ` : ''}`, tx = k === 'ng' ? r.ng_count : CKC[k][0], act = r ? `data-ckview="${r.id}"` : back && ['miss', 'todo', 'idle'].includes(k) ? `data-idle="${esc(m.machine_no)}" data-idd="${d}"` : '';
+    return `<td>${act ? `<button class="cq c-${k}" ${act} title="${esc(t)}" aria-label="${esc(t)}">${tx}</button>` : `<span class="cq c-${k}" title="${esc(t)}"><span class="sr">${esc(CKC[k][1])}</span>${tx}</span>`}</td>`; };
+  const dow = d => new Date(d + 'T00:00:00').getDay();
+  const s3 = `<section class="box dash-sec"><div class="dash-h"><h2>เครื่อง × วัน · 30 วัน</h2><label class="ck-so"><span class="sub">เรียงตาม</span> <select class="inp" id="ckSo">${[['miss', 'ขาดตรวจบ่อย'], ['ng', 'NG บ่อย'], ['no', 'เลขเครื่อง']].map(([k, l]) => `<option value="${k}" ${so === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <div class="ck-lg">${['ok', 'ng', 'miss', 'todo', 'idle', 'down'].map(k => `<span><i class="cq c-${k}">${k === 'ng' ? '1' : CKC[k][0]}</i>${k === 'ng' ? 'พบ NG (จำนวนข้อ)' : CKC[k][1]}</span>`).join('')}</div>
+    <div class="ck-mx" id="ckMx"><table><thead><tr><th class="cm-n">เครื่อง</th>${days.map(d => `<th class="${[0, 6].includes(dow(d)) ? 'we' : ''}">${back ? `<button data-iday="${d}" title="${dmy(d)} · กดเพื่อทำเครื่องหมายไม่ใช้เครื่องทั้งวัน (วันหยุด)">` : `<span title="${dmy(d)}">`}<small>${['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'][dow(d)]}</small>${+d.slice(8)}${back ? '</button>' : '</span>'}</th>`).join('')}<th class="cm-p">ตรวจครบ</th></tr></thead><tbody>${rows.map(m => `<tr><th class="cm-n"><a href="?m=${encodeURIComponent(m.machine_no)}" class="folio" data-scan="${esc(m.machine_no)}">${esc(m.machine_no)}</a><small>${esc(m.machine_name || '')}</small></th>${days.map(d => cell(m, d)).join('')}<td class="cm-p">${g(m).pct == null ? '-' : g(m).pct + '%'}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">กดช่องเพื่อดูผลตรวจ${back ? ' · กดช่องที่ไม่ได้ตรวจ หรือกดวันที่ด้านบน เพื่อทำเครื่องหมายไม่ใช้เครื่อง (เช่น วันหยุด)' : ''}</p></section>`;
+  const it = new Map(), nos = new Set(ms.map(m => m.machine_no));
+  (D.ckRuns || []).filter(r => nos.has(r.machine_no) && r.run_date >= days[0]).forEach(r => (r.results || []).forEach(x => { const k = r.machine_no + '|' + x.t, o = it.get(k) || { no: r.machine_no, t: x.t, n: 0, of: 0 }; o.of++; if (!x.ok) { o.n++; o.last ||= r; } it.set(k, o); }));
+  const top = [...it.values()].filter(o => o.n).sort((a, b) => b.n - a.n || b.n / b.of - a.n / a.of).slice(0, 10), tm = Math.max(1, ...top.map(o => o.n));
+  const s4 = `<section class="box dash-sec"><div class="dash-h"><h2>ข้อที่ NG บ่อย</h2><span class="sub">30 วัน · 10 อันดับแรก</span></div>${top.length ? top.map(o => `<button class="ck-top" data-ckview="${o.last.id}" title="ดูผลตรวจครั้งล่าสุดที่ NG"><span><b class="mono">${esc(o.no)}</b> ${esc(o.t)}</span><i><u style="width:${o.n / tm * 100}%"></u></i><small><b>${o.n}</b> จาก ${o.of} ครั้ง</small></button>`).join('') : '<div class="empty">ไม่พบ NG ใน 30 วัน</div>'}</section>`;
+  const mon = ckPeriod('w'), wk = Array.from({ length: 8 }, (_, i) => { const a = ckAdd(mon, (i - 7) * 7); return { a, days: Array.from({ length: 7 }, (_, j) => ckAdd(a, j)).filter(d => d <= td) }; });
+  const tot = wk.map(x => ckPct(ms, x.days)), lab = x => `${+x.a.slice(8)}/${+x.a.slice(5, 7)}`;
+  const s5 = `<section class="box dash-sec"><div class="dash-h"><h2>% การตรวจครบ รายสัปดาห์</h2><span class="sub">8 สัปดาห์ · วันที่ = วันจันทร์</span></div>
+    ${tot.some(x => x.pct != null) ? `<div class="ck-wk" role="img" aria-label="${esc(wk.map((x, i) => lab(x) + ' ' + (tot[i].pct == null ? 'ไม่มีข้อมูล' : tot[i].pct + '%')).join(' · '))}">${wk.map((x, i) => `<div title="สัปดาห์ ${dmy(x.a)} · ตรวจ ${tot[i].ok} · ไม่ได้ตรวจ ${tot[i].miss}"><b>${tot[i].pct == null ? '-' : tot[i].pct + '%'}</b><i style="height:${tot[i].pct == null ? 0 : Math.max(2, tot[i].pct)}px"></i><small>${lab(x)}</small></div>`).join('')}</div>
+    <div class="tbl-wrap ck-wt"><table><thead><tr><th>ประเภท</th>${wk.map(x => `<th class="n">${lab(x)}</th>`).join('')}</tr></thead><tbody>${types.filter(t => !S.ckT || t === S.ckT).map(t => { const tm2 = all.filter(m => (m.machine_type || 'อื่นๆ') === t); return `<tr><td>${esc(t)} <span class="sub">${tm2.length}</span></td>${wk.map(x => { const v = ckPct(tm2, x.days).pct; return `<td class="n">${v == null ? '-' : v + '%'}</td>`; }).join('')}</tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">ยังไม่มีข้อมูล</div>'}
+    <p class="sub">ไม่นับวันที่แจ้งไม่ใช้เครื่อง วันที่เครื่องหยุดซ่อม และเครื่องที่ยังไม่ตรวจวันนี้</p></section>`;
+  return `${types.length > 1 ? `<div class="fbar"><div class="fchips">${[['', 'ทุกประเภท'], ...types.map(t => [t, t])].map(([k, l]) => `<button class="chip ${(S.ckT || '') === k ? 'on' : ''}" data-ckt="${esc(k)}">${esc(l)} <span class="sub">${k ? all.filter(m => (m.machine_type || 'อื่นๆ') === k).length : all.length}</span></button>`).join('')}</div></div>` : ''}${s1}${s2}${s3}<div class="dash-2">${s4}${s5}</div>`;
+}
+// บรรทัดสรุปในหน้าภาพรวม
+function ckDash(list) {
+  if (!D.hasChecklist) return ''; const ms = list.filter(m => ckOf(m)); if (!ms.length) return '';
+  const td = todayIso(), ks = ms.map(m => ckCell(m, td)), n = k => ks.filter(x => x === k).length, done = n('ok') + n('ng'), p = ckPct(ms, ckBack(7)).pct, w = ckNgWait(ms).filter(x => !x.job).length;
+  return `<section class="box dash-sec ck-dl"><h2>ตรวจเครื่องประจำวัน</h2><span>วันนี้ <b>${done} / ${done + n('todo')}</b></span><span>พบ NG <b class="${n('ng') ? 'bad-t' : ''}">${n('ng')}</b></span><span>NG ยังไม่แจ้งซ่อม <b class="${w ? 'bad-t' : ''}">${w}</b></span><span>ตรวจครบ 7 วัน <b>${p == null ? '-' : p + '%'}</b></span><button class="btn ghost sm" data-nav="checks" data-navtab="ck:sum">ดูสรุป</button></section>`;
 }
 async function ckExport(back) {
   try {
     const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - back);
     const from = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`, e = new Date(d); e.setMonth(e.getMonth() + 1); const to = `${e.getFullYear()}-${pad(e.getMonth() + 1)}-01`;
-    const { data, error } = await sb.from('checklist_runs').select('*').gte('run_date', from).lt('run_date', to).order('run_date');
-    if (error) throw error; if (!data.length) return toast('ไม่มีผลตรวจในเดือนนี้');
+    const { data, error } = await pageAll('checklist_runs', q => q.gte('run_date', from).lt('run_date', to));
+    if (error) throw error; data.sort((a, b) => byAt('run_date')(a, b) || a.id - b.id); if (!data.length) return toast('ไม่มีผลตรวจในเดือนนี้');
     const sum = data.map(r => ({ 'วันที่': r.run_date, 'เวลา': hhmm(r.created_at), 'Machine number': r.machine_no, 'ชื่อเครื่อง': M(r.machine_no).machine_name || '', 'แบบฟอร์ม': r.template_name || '', 'ผู้ตรวจ': ckWho(r), 'NG (ข้อ)': r.ng_count, 'หมายเหตุ': r.note || '' }));
     const det = data.flatMap(r => (r.results || []).map((x, i) => ({ 'วันที่': r.run_date, 'Machine number': r.machine_no, 'ข้อ': i + 1, 'หัวข้อ': x.t, 'ผล': x.ok ? 'OK' : 'NG', 'ค่าที่วัด': x.k === 'num' ? x.v : '', 'หน่วย': x.u || '', 'อาการ (NG)': x.note || '', 'ผู้ตรวจ': ckWho(r) })));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sum), 'สรุปรายวัน'); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(det), 'รายละเอียดทุกข้อ');
@@ -2530,7 +2655,7 @@ function opHome() {
     ${(() => { const mine = D.requests.filter(q => q.reporter === S.me.email).slice(0, 5); return mine.length ? `<h3 class="sec">แจ้งซ่อมของฉัน</h3><div class="ck-mlist">${mine.map(q => `<button class="ck-m" data-open="${esc(q.id)}"><span class="ck-mn"><b class="mono">${esc(q.id)}</b> ${esc(q.machine_no || '')}<small>${esc(String(q.symptom || '').slice(0, 60))}</small></span>${pill(q.status)}</button>`).join('')}</div>` : ''; })()}
     ${opsHome()}
     ${D.hasMap && D.plans.length ? `<button class="btn ghost op-map" data-nav="map">${IC.map}<span>ดูแผนผัง: เครื่องไหนยังไม่ได้ตรวจ</span></button>` : ''}
-    <h3 class="sec">เครื่องที่ต้องตรวจวันนี้ <span class="sub">ตรวจแล้ว ${done} / ${ms.length}</span></h3>
+    <h3 class="sec">เครื่องที่ต้องตรวจวันนี้ <span class="sub">ตรวจแล้ว ${done} / ${ckNeedToday().length}</span></h3>
     ${ms.length ? `<div class="fbar"><label class="sr" for="ckq">ค้นหาเครื่อง</label><input id="ckq" class="search" placeholder="ค้นหาเครื่อง" value="${esc(S.ckq || '')}"></div>
     <div class="ck-mlist">${ms.map(m => { const r = ckToday(m.machine_no); return `<button class="ck-m" data-q="${ckQ(m)}" ${r ? `data-ckview="${r.id}"` : `data-ck="${esc(m.machine_no)}"`}><span class="ck-mn"><b class="mono">${esc(m.machine_no)}</b> ${esc(m.machine_name || '')}<small>${esc(m.location || '')}${r ? ` · ${esc(ckWho(r))} ${hhmm(r.created_at)} น.` : ''}</small></span>${ckStat(m)}</button>`; }).join('')}</div>` : '<div class="empty">ยังไม่มีเครื่องที่ต้องตรวจ · แจ้งผู้ดูแลระบบให้เลือกเครื่องในแบบฟอร์มตรวจ</div>'}`;
 }
@@ -3104,8 +3229,8 @@ function calForm(no) {
 }
 
 /* ---------- แผนผังโรงงาน: หมุดเครื่อง สีตามผลตรวจก่อนใช้งานวันนี้ ---------- */
-const PINTXT = { todo: 'ยังไม่ตรวจ', ng: 'พบ NG', ok: 'ตรวจแล้ว ปกติ', na: 'ไม่ต้องตรวจ' };
-const pinSt = m => { if (!ckOf(m)) return 'na'; const r = ckToday(m.machine_no); return !r ? 'todo' : r.ng_count ? 'ng' : 'ok'; };
+const PINTXT = { todo: 'ยังไม่ตรวจ', ng: 'พบ NG', ok: 'ตรวจแล้ว ปกติ', na: 'ไม่ต้องตรวจวันนี้' };
+const pinSt = m => { if (!ckOf(m)) return 'na'; const k = ckCell(m, todayIso()); return ['idle', 'down'].includes(k) ? 'na' : k; };
 function mapPage() {
   const head = extra => `<div class="h-row"><h1>แผนผังเครื่อง</h1>${extra || ''}</div>`;
   if (!D.hasMap) return head() + '<div class="empty">ยังไม่ได้เปิดใช้ · ผู้ดูแลระบบ รัน supabase/install.sql ใน Supabase</div>';
@@ -4017,12 +4142,13 @@ function cancelForm(q) {
 async function backupAll() {
   const btn = $('#backupBtn'); if (btn) btn.disabled = true;
   try {
-    const { data: logs, error } = await sb.from('request_logs').select('*').order('at');
-    if (error) throw error;
+    const { data: logs, error } = await pageAll('request_logs');
+    if (error) throw error; logs.sort(byAt('at'));
+    const runs = D.hasChecklist ? await pageAll('checklist_runs') : { data: [] }; if (runs.error) throw runs.error;
     const flat = rows => rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v != null && typeof v === 'object' ? JSON.stringify(v) : v])));
     const wb = XLSX.utils.book_new();
-    const tx = D.hasParts ? ((await sb.from('part_tx').select('*').order('at')).data || []) : [];
-    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []], ['fix_guides', D.guides || []], ['contracts', D.contracts], ['budgets', D.budgets], ['vendor_reviews', D.reviews], ['bookings', D.bookings], ['shift_notes', D.shifts], ['qr_reports', D.qrReps || []], ['crew', D.crew], ['crew_tasks', D.tasks || []], ['crew_skills', D.skills]]
+    const txr = D.hasParts ? await pageAll('part_tx') : { data: [] }; if (txr.error) throw txr.error; const tx = txr.data.sort(byAt('at'));
+    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []], ['fix_guides', D.guides || []], ['contracts', D.contracts], ['budgets', D.budgets], ['vendor_reviews', D.reviews], ['bookings', D.bookings], ['shift_notes', D.shifts], ['qr_reports', D.qrReps || []], ['checklist_templates', D.ckTpl], ['checklist_runs', runs.data.reverse()], ['checklist_idle', D.ckIdle || []], ['crew', D.crew], ['crew_tasks', D.tasks || []], ['crew_skills', D.skills]]
       .forEach(([n, rows]) => XLSX.utils.book_append_sheet(wb, rows.length ? XLSX.utils.json_to_sheet(flat(rows)) : XLSX.utils.aoa_to_sheet([['(ไม่มีข้อมูล)']]), n));
     XLSX.writeFile(wb, 'CAPD-Backup-' + todayStr() + '.xlsx');
     toast(`สำรองแล้ว: ใบงาน ${D.requests.length} · ประวัติ ${(logs || []).length} · เครื่อง ${D.machines.length} · ผู้ใช้ ${D.profiles.length}`);
@@ -4185,6 +4311,12 @@ function bind() {
   $$('[data-planx]').forEach(b => b.onclick = () => exportPlan(Number(b.dataset.planx)));
   bindMap();
   $$('[data-ck]').forEach(b => b.onclick = e => { e.preventDefault(); ckForm(b.dataset.ck); });
+  $$('[data-idle]').forEach(b => b.onclick = () => idleAsk(b.dataset.idle, b.dataset.idd || todayIso()));
+  $$('[data-iday]').forEach(b => b.onclick = () => idleDay(b.dataset.iday));
+  $$('[data-ckt]').forEach(b => b.onclick = () => { S.ckT = b.dataset.ckt; render(); });
+  $$('[data-ckjob]').forEach(b => b.onclick = () => ckToJob(D.ckRuns.find(r => String(r.id) === b.dataset.ckjob)));
+  $('#ckSo') && ($('#ckSo').onchange = e => { S.ckS = e.target.value; render(); });
+  if ($('#ckMx')) $('#ckMx').scrollLeft = 1e4;   // เห็นวันล่าสุดก่อน
   $$('[data-ckview]').forEach(b => b.onclick = e => { e.preventDefault(); ckView(b.dataset.ckview); });
   $$('[data-cktpl]').forEach(b => b.onclick = () => ckTplEdit(b.dataset.cktpl));
   $$('[data-ckx]').forEach(b => b.onclick = () => ckExport(Number(b.dataset.ckx)));
@@ -4261,7 +4393,7 @@ async function autoSync(force = false) {
   if (document.activeElement?.matches('input,textarea,select')) return;
   lastSync = Date.now();
   const y = window.scrollY;
-  try { await loadAll(); } catch (e) { return; }
+  try { await loadAll(true); } catch (e) { return; }
   if ($('#modal') || dirty) return;
   if (S.view === 'detail') await openDetail(S.sel, false); else render();
   window.scrollTo(0, y);
@@ -4271,7 +4403,7 @@ document.addEventListener('click', e => $$('details.more[open]').forEach(d => { 
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastSync > 15e3) autoSync(true); });
 function subscribe() {
   if (!channel) channel = sb.channel('requests').on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, () => {
-    loadAll().then(() => { if (!$('#modal') && !document.activeElement?.matches('input,textarea,select') && S.view !== 'detail') render(); });
+    loadAll(true).then(() => { if (!$('#modal') && !document.activeElement?.matches('input,textarea,select') && S.view !== 'detail') render(); });
   }).subscribe();
 }
 async function boot() {
