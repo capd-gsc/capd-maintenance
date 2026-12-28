@@ -41,6 +41,7 @@ const SUITES = [
   { name: '31-role-review', mode: 'trial' },
   { name: '32-menus-quotes-costs', mode: 'trial' },
   { name: '33-duty', mode: 'trial' },
+  { name: '34-skill-layout', mode: 'trial' },
   { name: '13-upgrade-legacy-db', mode: 'upgrade' },
   { name: '12-parts-purchase', mode: 'upgrade', label: '12-parts (after upgrade)' }
 ];

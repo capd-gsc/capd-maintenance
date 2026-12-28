@@ -5,7 +5,7 @@ module.exports = function reveal(page) {
     for (const e of list.slice(0, 1)) {
       const pane = e.closest('.tpane');
       if (pane && !pane.classList.contains('on')) document.querySelector(`[data-tabbtn="${pane.dataset.pane}"]`)?.click();
-      const more = e.closest('details.more'); if (more) more.open = true;
+      const more = e.closest('details.more, details.cw-x, details.cw-fl, details.cw-mg'); if (more) more.open = true;
     }
   }, sel).catch(() => {});
   const ACT = ['click', 'fill', 'selectOption', 'check', 'uncheck', 'setInputFiles', 'dispatchEvent'];
