@@ -474,7 +474,7 @@ async function enter(session) {
 /* =================== SHELL =================== */
 // สีประจำหมวด (style.css: --c-…) · เมนู ปุ่มลัด และแถบล่างใช้สีเดียวกัน
 const CAT_OF = { dash: 'over', home: 'work', new: 'work', shift: 'work', duty: 'work', approve: 'work', list: 'work', cal: 'plan', checks: 'plan', map: 'plan', booking: 'plan', parts: 'stock', vendors: 'stock', vscore: 'stock', contracts: 'stock', machine: 'master', forms: 'master', crew: 'master', guides: 'master', docs: 'master', admin: 'master', report: 'report', repeat: 'report', budget: 'report' };
-const itKey = it => it[4] === 'ck:forms' ? 'forms' : it[0];
+const itKey = it => it[4] === 'ck:forms' ? 'forms' : it[0] === 'shift' && D.hasDuty ? 'duty' : it[0];
 const itIcon = it => IC[it[0] === 'home' && isOp() ? 'house' : itKey(it)] || '';
 // เมนูหลัก 5 หมวด (แถบบนคอม · แถบล่างมือถือ) · item: [view, ชื่อ, คำอธิบาย, ตัวเลข, แท็บ 'group:key']
 const isAppr = q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email);
@@ -484,17 +484,17 @@ function cats() {
   const ck = D.hasChecklist;
   return [
     ['over', 'ภาพรวม', [['dash', 'ภาพรวม', 'สถานะเครื่อง · งานซ่อม · PM / CAL']]],
-    ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, D.hasOps ? ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length] : null, D.hasDuty ? ['duty', 'ตารางกะ', 'วันไหนใครมาทำอะไร · กะเช้า / กะดึก'] : null, ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
+    ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, D.hasDuty ? [shiftNew().length ? 'shift' : 'duty', 'งานกะ', 'ตารางกะ · ส่งต่อกะ', shiftNew().length] : D.hasOps ? ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length] : null, ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
     ['plan', 'แผนบำรุงรักษา', [['cal', 'แผน PM / CAL', 'ปฏิทิน · พิมพ์ Tag · แผนรายปี', myReminders().length], ck ? ['checks', 'ตรวจเครื่องประจำวัน', 'Checklist ก่อนใช้งาน', isFD() ? ckNgToday() : 0, 'ck:today'] : null, D.hasMap ? ['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจวันนี้'] : null, D.hasOps ? ['booking', 'จองเครื่อง', 'คิวใช้เครื่อง'] : null]],
     ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], D.hasParts ? ['vendors', 'Vendor', 'ผู้ขาย · ผู้รับเหมา'] : null, D.hasOps ? ['vscore', 'ประเมินผู้ซ่อม', 'คะแนน · ตรงเวลา · เสียซ้ำ', toReview().filter(q => q.reporter === S.me.email).length] : null, D.hasOps ? ['contracts', 'ประกัน / สัญญา', 'วันหมดอายุ · ครอบคลุมอะไร', canPlan() ? contractSoon().length : 0] : null]],
     ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, D.hasCrew ? ['crew', 'ทักษะทีมงาน', 'Skill Matrix · ใครใช้เครื่องไหนได้'] : null, D.hasGuides ? ['guides', 'คู่มือแก้เอง', 'อาการ · วิธีแก้เบื้องต้น', canGuide() ? D.guides.filter(g => g.status === 'draft').length : 0] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
     ['report', 'รายงาน', [['report', 'รายงานและสรุป', 'MTTR · Downtime · ค่าซ่อม · Export'], ['repeat', 'เครื่องเสียซ้ำ', 'เสียบ่อย · MTBF', repeatList().length], D.hasOps ? ['budget', 'งบประมาณ', 'PM · CAL · ซ่อม รายปี'] : null]]
   ].map(([k, l, it]) => [k, l, it.filter(Boolean)]);
 }
-const itemOn = it => S.view === it[0] && (!it[4] || (k => (S.tab.ck || 'today') === k || (k === 'today' && S.tab.ck !== 'forms'))(it[4].split(':')[1]));
+const itemOn = it => (S.view === it[0] || (D.hasDuty && ['shift', 'duty'].includes(S.view) && itKey(it) === 'duty')) && (!it[4] || (k => (S.tab.ck || 'today') === k || (k === 'today' && S.tab.ck !== 'forms'))(it[4].split(':')[1]));
 // หมวดของหน้าปัจจุบัน (ใบงาน/Flow อยู่ใต้งานซ่อม · Dashboard เครื่องอยู่ใต้ข้อมูลหลัก)
 function curCat() {
-  const v = { detail: 'list', flow: 'list', scan: 'machine' }[S.view] || S.view;
+  const v = { detail: 'list', flow: 'list', scan: 'machine', ...(D.hasDuty ? { [S.view === 'duty' ? 'duty' : 'shift']: shiftNew().length ? 'shift' : 'duty' } : {}) }[S.view] || S.view;
   const cs = cats();
   return cs.find(c => c[2].some(it => it[0] === v && (!it[4] || itemOn(it)))) || cs.find(c => c[2].some(it => it[0] === v)) || cs[0];
 }
@@ -938,8 +938,8 @@ const VIEWS = {
   guides() { return guidePage(); },
   booking() { return bookingPage(); },
   crew() { return crewPage(); },
-  shift() { return shiftPage(); },
-  duty() { return dutyPage(); },
+  shift() { return shiftTabs() + shiftPage(); },
+  duty() { return shiftTabs() + dutyPage(); },
   vscore() { return vscorePage(); },
   contracts() { return contractPage(); },
   repeat() { return repeatPage(); },
@@ -2965,6 +2965,11 @@ const dyChip = (e, full) => `<i class="dy-p ${e.crew_id === dutyMe()?.id ? 'me' 
 function dutyMonth() {
   const m = S.dyM || todayIso().slice(0, 7), n = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).getUTCDate(), days = Array.from({ length: n }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
   return { m, days, tasks: D.dutyT.filter(t => t.active || D.duty.some(e => e.task_id === t.id && e.day.startsWith(m))), title: `${TMON[+m.slice(5) - 1]} ${m.slice(0, 4)}` };
+}
+// งานกะ = 2 แท็บในเมนูเดียว
+function shiftTabs() {
+  if (!D.hasDuty) return ''; const n = shiftNew().length;
+  return `<div class="tabs sh-tabs" role="tablist">${[['duty', 'ตารางกะ'], ['shift', 'ส่งต่อกะ', n]].map(([v, l, c]) => `<button role="tab" data-nav="${v}" class="${S.view === v ? 'on' : ''}" aria-selected="${S.view === v}">${l}${c ? ` <span class="tn">${c}</span>` : ''}</button>`).join('')}</div>`;
 }
 function dutyPage() {
   if (!D.hasDuty) return opsOff;
