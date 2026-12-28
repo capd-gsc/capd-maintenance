@@ -86,6 +86,7 @@ const IC_PATH = {
   vscore: 'M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z',
   contracts: 'M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm-34.32,69.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z',
   machine: 'M256,120v48a16,16,0,0,1-16,16H227.31L192,219.31A15.86,15.86,0,0,1,180.69,224H103.31A15.86,15.86,0,0,1,92,219.31L52.69,180A15.86,15.86,0,0,1,48,168.69V148H24v24a8,8,0,0,1-16,0V108a8,8,0,0,1,16,0v24H48V80A16,16,0,0,1,64,64h60V40H100a8,8,0,0,1,0-16h64a8,8,0,0,1,0,16H140V64h40.69A15.86,15.86,0,0,1,192,68.69L227.31,104H240A16,16,0,0,1,256,120Z',
+  duty: 'M44,40H212a16,16,0,0,1,16,16V96H28V56A16,16,0,0,1,44,40ZM28,108h56v40h-56ZM100,108h56v40h-56ZM172,108h56v40h-56ZM28,160h56v40h-56ZM100,160h56v40h-56ZM172,160h56v40h-56Z',
   crew: 'M64.12,147.8a4,4,0,0,1-4,4.2H16a8,8,0,0,1-7.8-6.17,8.35,8.35,0,0,1,1.62-6.93A67.79,67.79,0,0,1,37,117.51a40,40,0,1,1,66.46-35.8,3.94,3.94,0,0,1-2.27,4.18A64.08,64.08,0,0,0,64,144C64,145.28,64,146.54,64.12,147.8Zm182-8.91A67.76,67.76,0,0,0,219,117.51a40,40,0,1,0-66.46-35.8,3.94,3.94,0,0,0,2.27,4.18A64.08,64.08,0,0,1,192,144c0,1.28,0,2.54-.12,3.8a4,4,0,0,0,4,4.2H240a8,8,0,0,0,7.8-6.17A8.33,8.33,0,0,0,246.17,138.89Zm-89,43.18a48,48,0,1,0-58.37,0A72.13,72.13,0,0,0,65.07,212,8,8,0,0,0,72,224H184a8,8,0,0,0,6.93-12A72.15,72.15,0,0,0,157.19,182.07Z',
   guides: 'M176,232a8,8,0,0,1-8,8H88a8,8,0,0,1,0-16h80A8,8,0,0,1,176,232Zm40-128a87.55,87.55,0,0,1-33.64,69.21A16.24,16.24,0,0,0,176,186v6a16,16,0,0,1-16,16H96a16,16,0,0,1-16-16v-6a16,16,0,0,0-6.23-12.66A87.59,87.59,0,0,1,40,104.49C39.74,56.83,78.26,17.14,125.88,16A88,88,0,0,1,216,104Zm-32.11-9.34a57.6,57.6,0,0,0-46.56-46.55,8,8,0,0,0-2.66,15.78c16.57,2.79,30.63,16.85,33.44,33.45A8,8,0,0,0,176,104a9,9,0,0,0,1.35-.11A8,8,0,0,0,183.89,94.66Z',
   docs: 'M245,110.64A16,16,0,0,0,232,104H216V88a16,16,0,0,0-16-16H130.67L102.94,51.2a16.14,16.14,0,0,0-9.6-3.2H40A16,16,0,0,0,24,64V208h0a8,8,0,0,0,8,8H211.1a8,8,0,0,0,7.59-5.47l28.49-85.47A16.05,16.05,0,0,0,245,110.64ZM93.34,64,123.2,86.4A8,8,0,0,0,128,88h72v16H69.77a16,16,0,0,0-15.18,10.94L40,158.7V64Z',
@@ -265,6 +266,7 @@ async function loadAll(quick) {
   const [ks, kt, kv] = await Promise.all([sb.from('crew_skip').select('*'), sb.from('crew_tasks').select('*').order('name'), sb.from('crew_task_skills').select('*')]); D.hasTasks = !ks.error && !kt.error && !kv.error; D.skWho = new Map((ks.data || []).map(x => [x.machine_no, { staff: !!x.staff, helper: !!x.helper }])); D.tasks = kt.data || [];
   D.skills = [...D.skills, ...(kv.data || []).map(x => ({ ...x, machine_no: 'task:' + x.task_id }))];   // งานอื่นใช้รหัส task:<id> แทนเลขเครื่อง
   D.hasOps = !ms.error && !bk.error; D.states = ms.error ? {} : ms.data || {}; D.bookings = bk.data || []; D.shifts = sn.data || []; D.contracts = ct2.data || []; D.budgets = bg.data || []; D.reviews = vr.data || [];
+  const [dt, de] = op ? [{ error: 1 }, { error: 1 }] : await Promise.all([sb.from('duty_tasks').select('*').order('sort'), pageAll('duty_entries', q => q.gte('day', dutyMin()))]); D.hasDuty = !dt.error && !de.error && D.hasCrew; D.dutyT = dt.data || []; D.duty = de.data || [];
   const qr = await sb.from('qr_reports').select('*').order('created_at', { ascending: false }); D.hasQrRep = !qr.error; D.qrReps = qr.data || [];
   const fp = await sb.from('floor_plans').select('*').order('sort'); D.hasMap = !fp.error; D.plans = fp.error ? [] : fp.data;
   if (D.hasChecklist) {
@@ -471,7 +473,7 @@ async function enter(session) {
 
 /* =================== SHELL =================== */
 // สีประจำหมวด (style.css: --c-…) · เมนู ปุ่มลัด และแถบล่างใช้สีเดียวกัน
-const CAT_OF = { dash: 'over', home: 'work', new: 'work', shift: 'work', approve: 'work', list: 'work', cal: 'plan', checks: 'plan', map: 'plan', booking: 'plan', parts: 'stock', vendors: 'stock', vscore: 'stock', contracts: 'stock', machine: 'master', forms: 'master', crew: 'master', guides: 'master', docs: 'master', admin: 'master', report: 'report', repeat: 'report', budget: 'report' };
+const CAT_OF = { dash: 'over', home: 'work', new: 'work', shift: 'work', duty: 'work', approve: 'work', list: 'work', cal: 'plan', checks: 'plan', map: 'plan', booking: 'plan', parts: 'stock', vendors: 'stock', vscore: 'stock', contracts: 'stock', machine: 'master', forms: 'master', crew: 'master', guides: 'master', docs: 'master', admin: 'master', report: 'report', repeat: 'report', budget: 'report' };
 const itKey = it => it[4] === 'ck:forms' ? 'forms' : it[0];
 const itIcon = it => IC[it[0] === 'home' && isOp() ? 'house' : itKey(it)] || '';
 // เมนูหลัก 5 หมวด (แถบบนคอม · แถบล่างมือถือ) · item: [view, ชื่อ, คำอธิบาย, ตัวเลข, แท็บ 'group:key']
@@ -482,7 +484,7 @@ function cats() {
   const ck = D.hasChecklist;
   return [
     ['over', 'ภาพรวม', [['dash', 'ภาพรวม', 'สถานะเครื่อง · งานซ่อม · PM / CAL']]],
-    ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, D.hasOps ? ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length] : null, ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
+    ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, D.hasOps ? ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length] : null, D.hasDuty ? ['duty', 'ตารางกะ', 'วันไหนใครมาทำอะไร · กะเช้า / กะดึก'] : null, ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
     ['plan', 'แผนบำรุงรักษา', [['cal', 'แผน PM / CAL', 'ปฏิทิน · พิมพ์ Tag · แผนรายปี', myReminders().length], ck ? ['checks', 'ตรวจเครื่องประจำวัน', 'Checklist ก่อนใช้งาน', isFD() ? ckNgToday() : 0, 'ck:today'] : null, D.hasMap ? ['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจวันนี้'] : null, D.hasOps ? ['booking', 'จองเครื่อง', 'คิวใช้เครื่อง'] : null]],
     ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], D.hasParts ? ['vendors', 'Vendor', 'ผู้ขาย · ผู้รับเหมา'] : null, D.hasOps ? ['vscore', 'ประเมินผู้ซ่อม', 'คะแนน · ตรงเวลา · เสียซ้ำ', toReview().filter(q => q.reporter === S.me.email).length] : null, D.hasOps ? ['contracts', 'ประกัน / สัญญา', 'วันหมดอายุ · ครอบคลุมอะไร', canPlan() ? contractSoon().length : 0] : null]],
     ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, D.hasCrew ? ['crew', 'ทักษะทีมงาน', 'Skill Matrix · ใครใช้เครื่องไหนได้'] : null, D.hasGuides ? ['guides', 'คู่มือแก้เอง', 'อาการ · วิธีแก้เบื้องต้น', canGuide() ? D.guides.filter(g => g.status === 'draft').length : 0] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
@@ -500,9 +502,9 @@ function curCat() {
 const catBadge = c => c[2].reduce((a, it) => a + (it[3] || 0), 0) - (c[0] === 'work' ? myTasks().filter(isAppr).length : 0);
 // เมนูที่แต่ละบทบาทใช้บ่อย · ที่เหลืออยู่ใน "เมนูอื่นๆ" (ผู้ดูแลระบบเห็นครบ)
 const MENU_MAIN = {
-  member: ['home', 'new', 'shift', 'list', 'cal', 'checks', 'booking', 'parts', 'machine', 'docs'],
-  foreman_shift: ['home', 'new', 'shift', 'list', 'checks', 'map', 'booking', 'parts', 'machine', 'crew'],
-  foreman_day: ['dash', 'home', 'new', 'shift', 'approve', 'list', 'cal', 'checks', 'parts', 'machine', 'crew', 'report'],
+  member: ['home', 'new', 'shift', 'duty', 'list', 'cal', 'checks', 'booking', 'parts', 'machine', 'docs'],
+  foreman_shift: ['home', 'new', 'shift', 'duty', 'list', 'checks', 'map', 'booking', 'parts', 'machine', 'crew'],
+  foreman_day: ['dash', 'home', 'new', 'shift', 'duty', 'approve', 'list', 'cal', 'checks', 'parts', 'machine', 'crew', 'report'],
   manager: ['dash', 'home', 'approve', 'list', 'cal', 'contracts', 'report', 'repeat', 'budget'],
   admin: ['home', 'new', 'list', 'cal', 'parts', 'vendors', 'contracts', 'machine']
 };
@@ -518,7 +520,7 @@ function moreWrap(b, html) {
   return its.length ? `<details class="side-more" ${S.moreMenu || its.some(itemOn) ? 'open' : ''}><summary>เมนูอื่นๆ <span class="sub">${its.length}</span>${n ? `<i class="badge">${n}</i>` : ''}</summary>${html}</details>` : '';
 }
 const navAttr = it => `data-hue="${CAT_OF[itKey(it)] || 'over'}" data-nav="${it[0]}"${it[4] ? ` data-navtab="${it[4]}"` : ''}`;
-const CRUMBS = { crew: 'ทักษะทีมงาน', booking: 'จองเครื่อง', shift: 'ส่งต่อกะ', vscore: 'ประเมินผู้ซ่อม', contracts: 'ประกัน / สัญญา', repeat: 'เครื่องเสียซ้ำ', budget: 'งบประมาณ', guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
+const CRUMBS = { crew: 'ทักษะทีมงาน', booking: 'จองเครื่อง', shift: 'ส่งต่อกะ', duty: 'ตารางกะ', vscore: 'ประเมินผู้ซ่อม', contracts: 'ประกัน / สัญญา', repeat: 'เครื่องเสียซ้ำ', budget: 'งบประมาณ', guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
 const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (['scan', 'vendors'].includes(S.view) && k === 'machine');
 function render() {
   if (!S.me) return renderLogin();
@@ -937,6 +939,7 @@ const VIEWS = {
   booking() { return bookingPage(); },
   crew() { return crewPage(); },
   shift() { return shiftPage(); },
+  duty() { return dutyPage(); },
   vscore() { return vscorePage(); },
   contracts() { return contractPage(); },
   repeat() { return repeatPage(); },
@@ -2936,8 +2939,81 @@ function shiftForm() {
   $('#snGo').onclick = e => { const b = $('#snB').value.trim(); if (!$('#snS').value) return toast('เลือกกะของคุณ'); if (!b) return toast('พิมพ์เรื่องที่ฝาก'); try { localStorage.setItem(SHIFT_KEY, $('#snS').value); } catch (x) {} saveOps(e.currentTarget, sb.from('shift_notes').insert({ shift_date: todayIso(), shift: $('#snS').value, machine_no: $('#snM').value || null, body: b, follow: $('#snF').checked }), 'ฝากเรื่องแล้ว'); };
 }
 function opsHome() {
+  return dutyHome() + opsHome0();
+}
+function opsHome0() {
   if (!D.hasOps) return ''; const n = shiftNew(), b = bookUp().filter(x => x.booked_by === S.me.email).slice(0, 3);
   return (n.length ? `<section class="box"><h3>กะก่อนฝากไว้ (${n.length})</h3><div class="gd-rows">${n.slice(0, 3).map(shiftRow).join('')}</div>${n.length > 3 ? '<button class="btn ghost sm" data-nav="shift" style="margin-top:8px">ดูทั้งหมด</button>' : ''}</section>` : '') + (b.length ? `<section class="box"><h3>เครื่องที่ฉันจองไว้</h3><div class="gd-rows">${b.map(x => bookRow(x, 1)).join('')}</div></section>` : '');
+}
+
+/* ---------- ตารางกะรายเดือน ---------- */
+// กะหมุนรอบ 12 วัน (ทำ 3 หยุด 3): เริ่มนับ 2 ม.ค. 2027 ตามตารางของแผนก
+const DUTY0 = Date.UTC(2027, 0, 2), DUTY_AM = 'ADBC', DUTY_PM = 'BCAD', WD = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
+const TMON = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+const dayAdd = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10), wdOf = d => new Date(Date.parse(d)).getUTCDay();
+const monAdd = (m, n) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 + n, 1)).toISOString().slice(0, 7);
+const dutyMin = () => monAdd(todayIso().slice(0, 7), -3) + '-01';
+const cyc = d => { const i = Math.floor((((Date.parse(d) - DUTY0) / 864e5 % 12) + 12) % 12 / 3); return [DUTY_AM[i], DUTY_PM[i]]; };
+const cycOf = (d, s) => { const [a, n] = cyc(d); return s === a ? 'กะเช้า' : s === n ? 'กะดึก' : 'วันหยุดกะ'; };
+const dutyMe = () => (D.crew || []).find(c => c.active && c.email && c.email.toLowerCase() === S.me.email.toLowerCase());
+const crewShort = c => (c.email && aliases(D.profiles.find(p => p.email === c.email)?.short_name)[0]) || c.name.split(/\s+/)[0];
+const dutyOn = (d, t) => D.duty.filter(e => e.day === d && (t == null || e.task_id === t)).map(e => ({ ...e, c: D.crew.find(c => c.id === e.crew_id) })).filter(e => e.c && (!S.dyMine || e.crew_id === dutyMe()?.id)).sort((a, b) => a.id - b.id);
+const dutyEdit = (cid, d) => canCrew() || (cid === dutyMe()?.id && d >= dayAdd(todayIso(), -1));
+const dayText = d => `${WD[wdOf(d)]} ${+d.slice(8)} ${TMON[+d.slice(5, 7) - 1]}`;
+const shBox = (l, s) => `<span class="dy-s g${s}">${l} <b>${s}</b></span>`;
+const dyChip = (e, full) => `<i class="dy-p ${e.crew_id === dutyMe()?.id ? 'me' : ''}" title="${esc(e.c.name)}">${esc(full ? e.c.name : crewShort(e.c))}</i>`;
+function dutyMonth() {
+  const m = S.dyM || todayIso().slice(0, 7), n = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).getUTCDate(), days = Array.from({ length: n }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`);
+  return { m, days, tasks: D.dutyT.filter(t => t.active || D.duty.some(e => e.task_id === t.id && e.day.startsWith(m))), title: `${TMON[+m.slice(5) - 1]} ${m.slice(0, 4)}` };
+}
+function dutyPage() {
+  if (!D.hasDuty) return opsOff;
+  const { m, days, tasks, title } = dutyMonth(), td = todayIso(), cur = td.slice(0, 7), my = dutyMe();
+  const cls = d => `${wdOf(d) === 0 ? 'sun' : ''} ${d === td ? 'now' : ''}`, past = m === cur && !S.dyPast ? days.filter(d => d < dayAdd(td, -1)).length : 0;
+  return `<div class="h-row"><h1>ตารางกะ</h1><span class="sp"></span>${canCrew() ? '<button class="btn ghost" id="dyTasks">แก้หัวข้องาน</button>' : ''}<button class="btn ghost desk-only" id="dyXls">Export Excel</button><button class="btn ghost desk-only" id="dyPrint">พิมพ์ / PDF</button></div>
+    <div class="fbar dy-bar"><button class="btn ghost" data-dym="-1" aria-label="เดือนก่อน" ${m + '-01' <= dutyMin() ? 'disabled' : ''}>‹</button><b class="dy-t">${title}</b><button class="btn ghost" data-dym="1" aria-label="เดือนถัดไป">›</button>${m !== cur ? '<button class="btn ghost" data-dym="0">เดือนนี้</button>' : ''}${my ? `<button class="chip ${S.dyMine ? 'on' : ''}" id="dyMine" aria-pressed="${!!S.dyMine}">เฉพาะของฉัน</button>` : ''}<span class="sub">${canCrew() ? 'กดวันที่ต้องการ แล้วเลือกคนและงาน' : my ? 'กดวันที่ต้องการ แล้วลงชื่อของคุณ' : 'ชื่อคุณไม่อยู่ในรายชื่อทีม ดูได้อย่างเดียว'}</span></div>
+    <div class="dy-wrap desk-only"><table class="dy"><caption>ตารางกะ ABCD · ${title} · ทำงาน 3 วัน / หยุด 3 วัน</caption><thead><tr><th scope="row">วันที่</th>${days.map(d => `<th scope="col" class="${cls(d)}">${+d.slice(8)}<small>${WD[wdOf(d)]}</small></th>`).join('')}</tr></thead><tbody>
+      ${[['กะดึก', 1], ['กะเช้า', 0]].map(([l, i]) => `<tr><th scope="row">${l}</th>${days.map(d => `<td class="g${cyc(d)[i]}">${cyc(d)[i]}</td>`).join('')}</tr>`).join('')}
+      ${tasks.map(t => `<tr class="${t.is_off ? 'offr' : ''}"><th scope="row">${esc(t.name)}</th>${days.map(d => { const l = dutyOn(d, t.id); return `<td class="${cls(d)}"><button data-dyd="${d}" data-dyt="${t.id}" aria-label="${esc(t.name)} ${dayText(d)}${l.length ? ' ' + esc(l.map(e => e.c.name).join(', ')) : ' ว่าง'}">${l.map(e => dyChip(e)).join('')}</button></td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="dy-list mob-only">${past ? `<button class="btn ghost" id="dyPast">ดู ${past} วันก่อนหน้า</button>` : ''}${days.slice(past).map(d => { const l = dutyOn(d), [a, n] = cyc(d); return S.dyMine && !l.length ? '' : `<button class="dy-d ${cls(d)}" data-dyd="${d}"><span class="dy-n"><b>${+d.slice(8)}</b>${WD[wdOf(d)]}</span><span class="dy-c"><span>${shBox('เช้า', a)}${shBox('ดึก', n)}${d === td ? '<b class="dy-now">วันนี้</b>' : ''}</span>${tasks.map(t => [t, l.filter(e => e.task_id === t.id)]).filter(x => x[1].length).map(([t, es]) => `<span class="dy-r"><small>${esc(t.name)}</small>${es.map(e => dyChip(e, 1)).join('')}</span>`).join('')}</span><span class="dy-add" aria-hidden="true">+</span></button>`; }).join('') || '<div class="empty">เดือนนี้คุณยังไม่ได้ลงงาน</div>'}</div>`;
+}
+function dutyHome() {
+  const my = D.hasDuty && dutyMe(); if (!my) return ''; const td = todayIso(), l = D.duty.filter(e => e.crew_id === my.id && e.day >= td && e.day <= dayAdd(td, 6)).sort((a, b) => a.day < b.day ? -1 : 1);
+  return l.length ? `<section class="box dy-home"><h3>งานของฉันในตารางกะ 7 วันนี้</h3>${l.map(e => `<div class="dy-h"><b>${e.day === td ? 'วันนี้' : dayText(e.day)}</b><span>${esc(D.dutyT.find(t => t.id === e.task_id)?.name || '-')}</span></div>`).join('')}<button class="btn ghost sm" data-nav="duty" style="margin-top:8px">เปิดตารางกะ</button></section>` : '';
+}
+function dutyDay(d, tid, who, to) {
+  const my = dutyMe(), all = canCrew(), mine = S.dyMine; S.dyMine = false;
+  const pick = who || my?.id || '', can = all || dutyEdit(my?.id, d), [a, n] = cyc(d), rows = D.dutyT.filter(t => t.active || D.duty.some(e => e.day === d && e.task_id === t.id));
+  const opt = c => `<option value="${c.id}" ${c.id == pick ? 'selected' : ''}>${esc(c.name)}${kindOf(c) === 'staff' && c.shift ? ` · กะ ${c.shift} (${cycOf(d, c.shift)})` : kindOf(c) === 'helper' ? ' · ผู้ช่วย' : ''}</option>`;
+  modal(`<h2>${dayText(d)} ${d.slice(0, 4)}</h2><p class="dy-hd">${shBox('กะเช้า', a)}${shBox('กะดึก', n)}</p>
+    ${can && (all || my) ? `<div class="form">${all ? `<div class="field"><label for="dyWho">ลงให้ใคร</label><select id="dyWho" class="inp"><option value="">เลือกชื่อ</option>${crewOn().slice().sort((x, y) => (y.id === my?.id) - (x.id === my?.id)).map(opt).join('')}</select></div>` : ''}<div class="field"><label for="dyTo">ถึงวันที่ (ถ้าลงหลายวัน)</label><input id="dyTo" class="inp" type="date" min="${d}" max="${dayAdd(d, 30)}" value="${to || d}"></div></div>` : `<p class="sub">${my ? 'วันที่ผ่านไปแล้ว ให้ Foreman แก้ให้' : 'ดูได้อย่างเดียว'}</p>`}
+    <div class="dy-rows">${rows.map(t => { const l = dutyOn(d, t.id); return `<div class="dy-row ${t.id == tid ? 'on' : ''}"><div><b>${esc(t.name)}</b><div class="dy-ps">${l.map(e => `<span class="dy-p ${e.crew_id === my?.id ? 'me' : ''}">${esc(e.c.name)}${dutyEdit(e.crew_id, d) ? `<button data-dydel="${e.id}" aria-label="เอา ${esc(e.c.name)} ออกจาก ${esc(t.name)}">×</button>` : ''}</span>`).join('') || '<span class="sub">ยังไม่มีคนลง</span>'}</div></div>${can && t.active && (all || my) ? `<button class="btn sm" data-dyadd="${t.id}">${all ? '+ ลงชื่อ' : '+ ลงชื่อฉัน'}</button>` : ''}</div>`; }).join('')}</div>
+    <div class="btns" style="margin-top:12px"><button class="btn ghost" data-close>ปิด</button></div>`);
+  S.dyMine = mine;
+  const act = async (b, q, msg) => { const w = +$('#dyWho')?.value || null; b.disabled = true; const { data, error } = await q; if (error) { b.disabled = false; return fail(error); } toast(msg(data)); await reload(); if (S.view === 'duty' && $('#modal')) dutyDay(d, tid, w); };
+  $$('#modal [data-dyadd]').forEach(b => b.onclick = () => { const c = all ? +$('#dyWho').value : my.id, e = $('#dyTo').value || d; if (!c) { toast('เลือกชื่อก่อน'); return $('#dyWho').focus(); } act(b, sb.rpc('duty_add', { p_task: +b.dataset.dyadd, p_crew: c, p_from: d, p_to: e }), k => k ? `ลงแล้ว ${k} วัน` : 'มีชื่อนี้อยู่แล้ว'); });
+  $$('#modal [data-dydel]').forEach(b => b.onclick = () => act(b, sb.rpc('duty_del', { p_id: +b.dataset.dydel }), () => 'เอาออกแล้ว'));
+}
+function dutyTaskForm() {
+  const row = t => `<div class="dy-tr" data-id="${t.id || ''}"><input class="inp" maxlength="60" value="${esc(t.name || '')}" placeholder="ชื่อหัวข้อ" aria-label="ชื่อหัวข้อ"><label><input type="checkbox" data-f="off" ${t.is_off ? 'checked' : ''}> วันหยุด</label><label><input type="checkbox" data-f="on" ${t.active !== false ? 'checked' : ''}> แสดง</label><button class="btn ghost sm" data-up aria-label="เลื่อนขึ้น">↑</button></div>`;
+  modal(`<h2>แก้หัวข้องานในตารางกะ</h2><p class="sub">“วันหยุด” = คนที่ลงหัวข้อนี้ จะลงงานอื่นในวันเดียวกันไม่ได้ · หัวข้อที่ไม่แสดงแล้ว ข้อมูลเดิมยังอยู่</p><div id="dyTl">${D.dutyT.map(row).join('')}</div><button class="btn ghost" id="dyNew">+ เพิ่มหัวข้อ</button>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="dyGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button></div>`);
+  $('#dyTl').onclick = e => { const u = e.target.closest('[data-up]'), x = u?.parentElement; if (x?.previousElementSibling) x.previousElementSibling.before(x); };
+  $('#dyNew').onclick = () => { $('#dyTl').insertAdjacentHTML('beforeend', row({})); $('#dyTl').lastElementChild.querySelector('.inp').focus(); };
+  $('#dyGo').onclick = e => { const p = [...$$('#dyTl .dy-tr')].map(x => ({ ...(x.dataset.id ? { id: +x.dataset.id } : {}), name: x.querySelector('.inp').value.trim(), is_off: x.querySelector('[data-f=off]').checked, active: x.querySelector('[data-f=on]').checked })).filter(x => x.id || x.name); if (p.some(x => !x.name)) return toast('ใส่ชื่อหัวข้อให้ครบ'); saveOps(e.currentTarget, sb.rpc('duty_tasks_save', { p }), 'บันทึกหัวข้อแล้ว'); };
+}
+function dutyXls() {
+  const { m, days, tasks, title } = dutyMonth();
+  const rows = [[`ตารางกะ ABCD | ${title} | ทำงาน 3 วัน / หยุด 3 วัน`], ['วันที่', ...days.map(d => +d.slice(8))], ['วัน', ...days.map(d => WD[wdOf(d)])], ['กะดึก', ...days.map(d => cyc(d)[1])], ['กะเช้า', ...days.map(d => cyc(d)[0])], ...tasks.map(t => [t.name, ...days.map(d => dutyOn(d, t.id).map(e => crewShort(e.c)).join(', '))])];
+  const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = [{ wch: 24 }, ...days.map(() => ({ wch: 5 }))]; ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: days.length } }];
+  XLSX.utils.book_append_sheet(wb, ws, m); XLSX.writeFile(wb, `CAPD-Shift-${m}.xlsx`);
+}
+function bindDuty() {
+  $$('#main [data-dyd]').forEach(b => b.onclick = () => dutyDay(b.dataset.dyd, +b.dataset.dyt || null));
+  $$('#main [data-dym]').forEach(b => b.onclick = () => { S.dyM = +b.dataset.dym ? monAdd(dutyMonth().m, +b.dataset.dym) : null; S.dyPast = false; render(); });
+  $('#dyMine') && ($('#dyMine').onclick = () => { S.dyMine = !S.dyMine; render(); });
+  $('#dyPast') && ($('#dyPast').onclick = () => { S.dyPast = true; render(); });
+  $('#dyTasks') && ($('#dyTasks').onclick = dutyTaskForm); $('#dyXls') && ($('#dyXls').onclick = dutyXls); $('#dyPrint') && ($('#dyPrint').onclick = () => window.print());
 }
 
 /* ---------- ทักษะทีมงาน (Skill Matrix) ---------- */
@@ -3198,6 +3274,7 @@ function budgetForm(y) {
   $('#bgGo').onclick = e => { const rows = Object.keys(BKIND).filter(k => $('#bg-' + k).value !== '').map(k => ({ id: y + '-' + k, year: y, kind: k, amount: Number($('#bg-' + k).value) })); if (!rows.length) return toast('ใส่งบอย่างน้อย 1 ช่อง'); if (rows.some(r => !(r.amount >= 0))) return toast('งบต้องไม่ติดลบ'); saveOps(e.currentTarget, sb.from('budgets').upsert(rows), 'บันทึกงบแล้ว'); };
 }
 function bindOps() {
+  bindDuty();
   $$('[data-cwt]').forEach(b => b.onclick = () => { S.cwT = b.dataset.cwt; render(); }); $$('[data-cwg]').forEach(b => b.onclick = () => { S.cwG = b.dataset.cwg; if (S.cwG && !KSH[S.cwG].includes(S.cwS)) S.cwS = ''; if (S.cwY && !skItems(S.cwG).some(m => m.machine_type === S.cwY)) S.cwY = ''; render(); });
   $$('[data-rate]').forEach(b => b.onclick = () => rateForm(b.dataset.rate)); $('#cwShift') && ($('#cwShift').onclick = crewShiftForm); $('#cwSet') && ($('#cwSet').onclick = crewSetup); $('#cwXls') && ($('#cwXls').onclick = crewXls); $('#cwY') && ($('#cwY').onchange = e => { S.cwY = e.target.value; render(); });
   if ($('#mxW')) { $('#mxW').scrollTo(S.mxX || 0, S.mxT || 0); $('#mxW').onscroll = e => { S.mxX = e.target.scrollLeft; S.mxT = e.target.scrollTop; }; } $$('[data-cws]').forEach(b => b.onclick = () => { S.cwS = b.dataset.cws; render(); });
@@ -4246,7 +4323,7 @@ async function backupAll() {
     const flat = rows => rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v != null && typeof v === 'object' ? JSON.stringify(v) : v])));
     const wb = XLSX.utils.book_new();
     const txr = D.hasParts ? await pageAll('part_tx') : { data: [] }; if (txr.error) throw txr.error; const tx = txr.data.sort(byAt('at'));
-    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []], ['fix_guides', D.guides || []], ['contracts', D.contracts], ['budgets', D.budgets], ['vendor_reviews', D.reviews], ['bookings', D.bookings], ['shift_notes', D.shifts], ['qr_reports', D.qrReps || []], ['checklist_templates', D.ckTpl], ['checklist_runs', runs.data.reverse()], ['checklist_idle', D.ckIdle || []], ['crew', D.crew], ['crew_tasks', D.tasks || []], ['crew_skills', D.skills]]
+    [['requests', D.requests], ['request_logs', logs || []], ['machines', D.machines], ['app_users', D.profiles], ['documents', D.docs], ['spare_parts', D.parts], ['part_tx', tx], ['vendors', D.vendors], ['cal_results', D.cal || []], ['fix_guides', D.guides || []], ['contracts', D.contracts], ['budgets', D.budgets], ['vendor_reviews', D.reviews], ['bookings', D.bookings], ['shift_notes', D.shifts], ['qr_reports', D.qrReps || []], ['duty_tasks', D.dutyT || []], ['duty_entries', D.duty || []], ['checklist_templates', D.ckTpl], ['checklist_runs', runs.data.reverse()], ['checklist_idle', D.ckIdle || []], ['crew', D.crew], ['crew_tasks', D.tasks || []], ['crew_skills', D.skills]]
       .forEach(([n, rows]) => XLSX.utils.book_append_sheet(wb, rows.length ? XLSX.utils.json_to_sheet(flat(rows)) : XLSX.utils.aoa_to_sheet([['(ไม่มีข้อมูล)']]), n));
     XLSX.writeFile(wb, 'CAPD-Backup-' + todayStr() + '.xlsx');
     toast(`สำรองแล้ว: ใบงาน ${D.requests.length} · ประวัติ ${(logs || []).length} · เครื่อง ${D.machines.length} · ผู้ใช้ ${D.profiles.length}`);
