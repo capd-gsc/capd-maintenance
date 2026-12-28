@@ -1404,3 +1404,7 @@ button.cf-t{cursor:pointer}
 }
 .mx td.mx-c,.mx td:not(.na){vertical-align:middle}
 @media(max-width:820px){.cw-x>summary .cw-ct{flex:0 0 auto;max-width:62%;gap:3px}.cw-x .cw-ct>span{padding:2px 6px}.cw-x>summary{gap:6px 8px}}
+/* ปฏิทินจองเครื่อง */
+.bk-cal .cday{min-height:88px}.bk-cal .past{opacity:.6}.bk-cal .past.sel{opacity:1}.bk-r em{background:var(--info)}.bk-r em.me{background:var(--ok)}
+.cw-bar #bkF{width:auto;max-width:300px}.cw-bar .chip:not(.on){border:1px solid var(--line)}.cw-fs .chip:not(.on){border-color:transparent}
+@media(max-width:820px){.bk-cal .cday{min-height:52px}.cw-bar #bkF{flex:1 1 180px;max-width:none;min-width:0}}

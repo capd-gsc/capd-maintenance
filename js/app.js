@@ -260,7 +260,7 @@ async function loadAll(quick) {
   const fg = await sb.from('fix_guides').select('*').order('title'); D.hasGuides = !fg.error; D.guides = fg.error ? [] : fg.data;
   // สถานะเครื่อง · จองเครื่อง · ส่งต่อกะ · สัญญา · งบ · ประเมินผู้ซ่อม
   const d30 = new Date(Date.now() - 30 * 864e5).toISOString(), op = !S.me || S.me.role === 'operator', none = { data: [] };
-  const [ms, bk, sn, ct2, bg, vr] = await Promise.all([sb.rpc('machine_states'), sb.from('bookings').select('*').gte('end_at', d30).order('start_at'), sb.from('shift_notes').select('*').gte('shift_date', d30.slice(0, 10)).order('created_at', { ascending: false }),
+  const [ms, bk, sn, ct2, bg, vr] = await Promise.all([sb.rpc('machine_states'), sb.from('bookings').select('*').gte('end_at', new Date(bkMin() + 'T00:00').toISOString()).order('start_at'), sb.from('shift_notes').select('*').gte('shift_date', d30.slice(0, 10)).order('created_at', { ascending: false }),
     op ? none : sb.from('contracts').select('*').order('end_date'), op ? none : sb.from('budgets').select('*'), op ? none : sb.from('vendor_reviews').select('*')]);
   const [cw, ck2] = await Promise.all([sb.from('crew').select('*').order('name'), sb.from('crew_skills').select('*')]); D.hasCrew = !cw.error && !ck2.error; D.crew = cw.data || []; D.skills = ck2.data || [];
   const [ks, kt, kv] = await Promise.all([sb.from('crew_skip').select('*'), sb.from('crew_tasks').select('*').order('name'), sb.from('crew_task_skills').select('*')]); D.hasTasks = !ks.error && !kt.error && !kv.error; D.skWho = new Map((ks.data || []).map(x => [x.machine_no, { staff: !!x.staff, helper: !!x.helper }])); D.tasks = kt.data || [];
@@ -2887,14 +2887,30 @@ function bookCard(m) {
   const l = bookUp(m.machine_no);
   return `<section class="box" style="margin-bottom:14px"><div class="h-row" style="margin:0"><h3 style="margin:0">คิวใช้เครื่อง</h3><span class="sub">${l.length ? l.length + ' คิว' : 'ว่าง'}</span><span class="sp"></span><button class="btn ghost sm" data-bknew="${esc(m.machine_no)}">จองเครื่องนี้</button></div>${l.length ? `<div class="gd-rows" style="margin-top:8px">${l.slice(0, 5).map(b => bookRow(b)).join('')}</div>` : ''}</section>`;
 }
+// ปฏิทินรายเดือน: ย้อนดูได้ถึงต้นเดือนก่อน · วันที่เลือก = S.bkDay (เดือนที่แสดงตามวันนั้น)
+const bkMin = () => { const d = new Date(); return locDay(new Date(d.getFullYear(), d.getMonth() - 1, 1)); };
+const bkOn = (l, ds) => { const a = new Date(ds + 'T00:00'), z = new Date(ds + 'T00:00'); z.setDate(z.getDate() + 1); return l.filter(b => new Date(b.start_at) < z && new Date(b.end_at) > a); };
+// ช่วงเวลาของวันนั้น (จองข้ามวัน = วันกลางขึ้น "ทั้งวัน")
+const bkTime = (b, ds) => { const s0 = locDay(b.start_at) === ds, e0 = locDay(new Date(new Date(b.end_at) - 1)) === ds; return s0 && e0 ? `${hhmm(b.start_at)}–${hhmm(b.end_at)}` : s0 ? `${hhmm(b.start_at)} →` : e0 ? `→ ${hhmm(b.end_at)}` : 'ทั้งวัน'; };
 function bookingPage() {
   if (!D.hasOps) return opsOff;
-  const d = S.bkDay || todayIso(), step = n => { const x = new Date(d + 'T12:00'); x.setDate(x.getDate() + n); return locDay(x); };
-  const a = new Date(d + 'T00:00'), z = new Date(a.getTime() + 864e5), l = D.bookings.filter(b => new Date(b.start_at) < z && new Date(b.end_at) > a), mine = bookUp().filter(b => b.booked_by === S.me.email);
-  const pc = t => Math.min(100, Math.max(0, (new Date(t) - a) / 864e3)), ms = [...new Set(l.map(b => b.machine_no))].sort();
-  return `<div class="h-row"><h1>จองเครื่อง</h1><span class="sp"></span><button class="btn" data-bknew="">+ จองเครื่อง</button></div>
-    <div class="fbar"><button class="btn ghost sm" data-bkday="${step(-1)}" aria-label="วันก่อน">‹</button><input type="date" id="bkDay" class="inp" style="width:auto" value="${d}" aria-label="วันที่"><button class="btn ghost sm" data-bkday="${step(1)}" aria-label="วันถัดไป">›</button>${d !== todayIso() ? `<button class="btn ghost sm" data-bkday="${todayIso()}">วันนี้</button>` : ''}<span class="sub">${ms.length ? `มีคนจอง ${ms.length} เครื่อง · เครื่องอื่นว่าง` : 'ยังไม่มีใครจอง'}</span></div>
-    ${ms.length ? `<div class="box bk"><div class="bk-r bk-h"><span></span><div>${[0, 6, 12, 18].map(h => `<i style="left:${h / .24}%">${pad(h)}:00</i>`).join('')}</div></div>${ms.map(no => `<div class="bk-r"><span><b class="mono">${esc(no)}</b></span><div>${l.filter(b => b.machine_no === no).map(b => `<em style="left:${pc(b.start_at)}%;width:${Math.max(1.5, pc(b.end_at) - pc(b.start_at))}%" title="${esc(span(b.start_at, b.end_at) + ' · ' + nm(b.booked_by))}"></em>`).join('')}</div></div>`).join('')}</div><div class="gd-rows" style="margin-top:10px">${l.map(b => bookRow(b, 1)).join('')}</div>` : ''}
+  const td = todayIso(), d = S.bkDay || td, cur = d.slice(0, 7), [y, m] = cur.split('-').map(Number), n = new Date(y, m, 0).getDate(), my = b => b.booked_by === S.me.email;
+  const all = D.bookings.filter(b => (!S.bkM || b.machine_no === S.bkM) && (!S.bkMine || my(b))), l = bkOn(all, d), mine = bookUp().filter(my);
+  const go = k => { const f = locDay(new Date(y, m - 1 + k, 1)); return f.slice(0, 7) === td.slice(0, 7) ? td : f; };
+  const cells = Array.from({ length: new Date(y, m - 1, 1).getDay() }, () => '<div class="cday out"></div>');
+  for (let i = 1; i <= n; i++) {
+    const ds = `${cur}-${pad(i)}`, es = bkOn(all, ds), cl = b => my(b) ? 'ev-done' : 'ev-soon';
+    cells.push(`<button class="cday ${ds === td ? 'today' : ''} ${ds === d ? 'sel' : ''} ${ds < td ? 'past' : ''}" data-bkday="${ds}" aria-pressed="${ds === d}" aria-label="${i} ${TH[m - 1]} ${es.length ? `จอง ${es.length} คิว` : 'ว่าง'}"><span class="dn">${i}</span>
+      <span class="evs">${es.slice(0, 3).map(b => `<i class="ev ${cl(b)}" title="${esc(`${b.machine_no} · ${span(b.start_at, b.end_at)} · ${nm(b.booked_by)} · ${b.purpose}`)}">${esc(b.machine_no)} ${bkTime(b, ds)}</i>`).join('')}${es.length > 3 ? `<i class="ev more">+${es.length - 3} คิว</i>` : ''}</span><span class="dots">${es.slice(0, 4).map(b => `<i class="${cl(b)}"></i>`).join('')}</span></button>`);
+  }
+  const a = new Date(d + 'T00:00'), pc = t => Math.min(100, Math.max(0, (new Date(t) - a) / 864e3)), ms = [...new Set(l.map(b => b.machine_no))].sort();
+  return `<div class="h-row"><h1>จองเครื่อง</h1><span class="sp"></span><button class="btn" data-bknew="${esc(S.bkM || '')}">+ จองเครื่อง</button></div>
+    <div class="cw-bar"><select id="bkF" class="inp" aria-label="ดูเฉพาะเครื่อง">${mOpts(S.bkM, 'ทุกเครื่อง')}</select><button class="chip ${S.bkMine ? 'on' : ''}" id="bkMy" aria-pressed="${!!S.bkMine}">เฉพาะของฉัน${mine.length ? ` ${mine.length}` : ''}</button></div>
+    <div class="cal-nav"><button class="iconbtn ghosty" data-bkday="${go(-1)}" aria-label="เดือนก่อน" ${cur + '-01' <= bkMin() ? 'disabled' : ''}>‹</button><b>${TH[m - 1]} ${y}</b><button class="iconbtn ghosty" data-bkday="${go(1)}" aria-label="เดือนถัดไป">›</button>${d !== td ? `<button class="btn ghost sm" data-bkday="${td}">วันนี้</button>` : ''}
+      <span class="cal-leg"><i class="ev-done"></i>ของฉัน <i class="ev-soon"></i>คนอื่น</span></div>
+    <div class="cal bk-cal">${['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map(x => `<div class="cdh">${x}</div>`).join('')}${cells.join('')}</div>
+    <section class="bk-day" id="bkDayBox"><div class="h-row" style="margin:14px 0 8px"><h3 style="margin:0">${d === td ? 'วันนี้' : 'วันที่'} ${dmy(d)} · ${l.length ? `จอง ${l.length} คิว` : S.bkM ? `${esc(S.bkM)} ว่างทั้งวัน` : 'ยังไม่มีใครจอง'}</h3>${d >= td ? `<button class="btn ghost sm" data-bknew="${esc(S.bkM || '')}">+ จองวันนี้</button>`.replace('จองวันนี้', d === td ? 'จองวันนี้' : 'จองวันที่เลือก') : ''}</div>
+    ${ms.length ? `<div class="box bk"><div class="bk-r bk-h"><span></span><div>${[0, 6, 12, 18].map(h => `<i style="left:${h / .24}%">${pad(h)}:00</i>`).join('')}</div></div>${ms.map(no => `<div class="bk-r"><span><b class="mono">${esc(no)}</b></span><div>${l.filter(b => b.machine_no === no).map(b => `<em class="${my(b) ? 'me' : ''}" style="left:${pc(b.start_at)}%;width:${Math.max(1.5, pc(b.end_at) - pc(b.start_at))}%" title="${esc(span(b.start_at, b.end_at) + ' · ' + nm(b.booked_by))}"></em>`).join('')}</div></div>`).join('')}</div><div class="gd-rows" style="margin-top:10px">${l.map(b => bookRow(b, 1)).join('')}</div>` : ''}</section>
     ${mine.length ? `<h3 class="sec">ที่ฉันจองไว้ (${mine.length})</h3><div class="gd-rows">${mine.map(b => bookRow(b, 1)).join('')}</div>` : ''}`;
 }
 const mOpts = (sel, blank) => (blank != null ? `<option value="">${blank}</option>` : '') + D.machines.filter(m => m.status !== 'Inactive').map(m => `<option value="${esc(m.machine_no)}" ${m.machine_no === sel ? 'selected' : ''}>${esc(m.machine_no)} · ${esc(m.machine_name || '')}</option>`).join('');
@@ -3328,8 +3344,8 @@ function bindOps() {
   $$('[data-cwp]').forEach(b => b.onclick = () => crewForm(b.dataset.cwp)); $$('[data-cwm]').forEach(b => b.onclick = () => crewMachineForm(b.dataset.cwm));
   $('#cwQ') && ($('#cwQ').oninput = e => { S.cwQ = e.target.value; clearTimeout(S.cwX); S.cwX = setTimeout(() => { render(); const i = $('#cwQ'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250); });
   const on = (sel, fn) => $$(sel).forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); fn(b); });
-  on('[data-bknew]', b => bookForm(b.dataset.bknew)); on('[data-bkday]', b => { S.bkDay = b.dataset.bkday; render(); });
-  $('#bkDay') && ($('#bkDay').onchange = e => { if (e.target.value) { S.bkDay = e.target.value; render(); } });
+  on('[data-bknew]', b => bookForm(b.dataset.bknew)); on('[data-bkday]', b => { S.bkDay = b.dataset.bkday; render(); const h = b.classList.contains('cday') && $('#bkDayBox .h-row'); if (h && h.getBoundingClientRect().bottom > innerHeight - 160) h.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+  $('#bkF') && ($('#bkF').onchange = e => { S.bkM = e.target.value; render(); }); $('#bkMy') && ($('#bkMy').onclick = () => { S.bkMine = !S.bkMine; render(); });
   on('[data-bkdel]', b => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'ยืนยันยกเลิก?'; return; } saveOps(b, sb.from('bookings').delete().eq('id', b.dataset.bkdel), 'ยกเลิกจองแล้ว'); });
   on('#snNew', shiftForm); on('[data-snack]', b => saveOps(b, sb.rpc('shift_mark', { p_id: +b.dataset.snack, p_done: false }), 'รับทราบแล้ว')); on('[data-sndone]', b => saveOps(b, sb.rpc('shift_mark', { p_id: +b.dataset.sndone, p_done: true }), 'ปิดเรื่องแล้ว')); on('[data-sndel]', b => saveOps(b, sb.from('shift_notes').delete().eq('id', b.dataset.sndel), 'ลบแล้ว'));
   on('[data-review]', b => reviewForm(b.dataset.review)); on('[data-ctedit]', b => contractForm(b.dataset.ctedit));
