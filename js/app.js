@@ -475,7 +475,8 @@ const CAT_OF = { dash: 'over', home: 'work', new: 'work', shift: 'work', approve
 const itKey = it => it[4] === 'ck:forms' ? 'forms' : it[0];
 const itIcon = it => IC[it[0] === 'home' && isOp() ? 'house' : itKey(it)] || '';
 // เมนูหลัก 5 หมวด (แถบบนคอม · แถบล่างมือถือ) · item: [view, ชื่อ, คำอธิบาย, ตัวเลข, แท็บ 'group:key']
-const apprCount = () => D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
+const isAppr = q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email);
+const apprCount = () => D.requests.filter(isAppr).length;
 function cats() {
   if (isOp()) return [['op', 'ตรวจเครื่อง', [['home', 'หน้าหลัก', 'เครื่องที่ต้องตรวจวันนี้'], ...(D.hasMap ? [['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจ']] : []), ...(D.hasOps ? [['booking', 'จองเครื่อง', 'ดูคิวและจอง'], ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length]] : []), ...(D.hasCrew ? [['crew', 'ทักษะทีมงาน', 'Skill Matrix · ใครใช้เครื่องไหนได้']] : [])]]];
   const ck = D.hasChecklist;
@@ -495,7 +496,27 @@ function curCat() {
   const cs = cats();
   return cs.find(c => c[2].some(it => it[0] === v && (!it[4] || itemOn(it)))) || cs.find(c => c[2].some(it => it[0] === v)) || cs[0];
 }
-const catBadge = c => c[2].reduce((a, it) => a + (it[3] || 0), 0);
+// ใบเดียวกันอยู่ได้ทั้ง "งานของฉัน" และ "รออนุมัติ": นับครั้งเดียว
+const catBadge = c => c[2].reduce((a, it) => a + (it[3] || 0), 0) - (c[0] === 'work' ? myTasks().filter(isAppr).length : 0);
+// เมนูที่แต่ละบทบาทใช้บ่อย · ที่เหลืออยู่ใน "เมนูอื่นๆ" (ผู้ดูแลระบบเห็นครบ)
+const MENU_MAIN = {
+  member: ['home', 'new', 'shift', 'list', 'cal', 'checks', 'booking', 'parts', 'machine', 'docs'],
+  foreman_shift: ['home', 'new', 'shift', 'list', 'checks', 'map', 'booking', 'parts', 'machine', 'crew'],
+  foreman_day: ['dash', 'home', 'new', 'shift', 'approve', 'list', 'cal', 'checks', 'parts', 'machine', 'crew', 'report'],
+  manager: ['dash', 'home', 'approve', 'list', 'cal', 'contracts', 'report', 'repeat', 'budget'],
+  admin: ['home', 'new', 'list', 'cal', 'parts', 'vendors', 'contracts', 'machine']
+};
+const isMain = it => isAdmin() || !MENU_MAIN[role()] || MENU_MAIN[role()].includes(itKey(it));
+const menuSplit = cs => { const f = fn => cs.map(([k, l, it]) => [k, l, it.filter(fn)]).filter(c => c[2].length); return [f(isMain), f(it => !isMain(it))]; };
+function sideMenu(cs) {
+  const grp = gs => gs.map(c => `${c[0] === 'op' ? '' : `<p class="side-g">${c[1]}</p>`}${c[2].map(it => `<button ${navAttr(it)} class="sn ${itemOn(it) ? 'on' : ''}" title="${esc(it[2])}">${itIcon(it)}<span>${it[1]}</span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`).join('')}`).join('');
+  const [a, b] = menuSplit(cs);
+  return grp(a) + moreWrap(b, grp(b));
+}
+function moreWrap(b, html) {
+  const its = b.flatMap(c => c[2]), n = its.reduce((x, it) => x + (it[3] || 0), 0);
+  return its.length ? `<details class="side-more" ${S.moreMenu || its.some(itemOn) ? 'open' : ''}><summary>เมนูอื่นๆ <span class="sub">${its.length}</span>${n ? `<i class="badge">${n}</i>` : ''}</summary>${html}</details>` : '';
+}
 const navAttr = it => `data-hue="${CAT_OF[itKey(it)] || 'over'}" data-nav="${it[0]}"${it[4] ? ` data-navtab="${it[4]}"` : ''}`;
 const CRUMBS = { crew: 'ทักษะทีมงาน', booking: 'จองเครื่อง', shift: 'ส่งต่อกะ', vscore: 'ประเมินผู้ซ่อม', contracts: 'ประกัน / สัญญา', repeat: 'เครื่องเสียซ้ำ', budget: 'งบประมาณ', guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
 const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (['scan', 'vendors'].includes(S.view) && k === 'machine');
@@ -526,10 +547,10 @@ function render() {
       <button class="iconbtn ghosty desk-only" id="logout" title="ออกจากระบบ" aria-label="ออกจากระบบ">${IC.out}</button>
     </header>
     <div class="frame">
-    <nav class="side tnav desk-only" aria-label="เมนูหลัก">${cs.map(c => `${c[0] === 'op' ? '' : `<p class="side-g">${c[1]}</p>`}${c[2].map(it => `<button ${navAttr(it)} class="sn ${itemOn(it) ? 'on' : ''}" title="${esc(it[2])}">${itIcon(it)}<span>${it[1]}</span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`).join('')}`).join('')}</nav>
+    <nav class="side tnav desk-only" aria-label="เมนูหลัก">${sideMenu(cs)}</nav>
     <div class="content">
     <div class="crumbs desk-only">${back ? `<button class="btn ghost sm" data-nav="${backTo}">${IC.back}<span>กลับ</span></button>` : ''}<span>${cc[1]}</span><span aria-hidden="true">›</span><b>${page}</b>${back ? `<span class="sub">${sub}</span>` : ''}<span class="sp"></span><span class="sub">${esc(C.APP_NAME)}${window.APP_VERSION ? ' · v' + esc(window.APP_VERSION) : ''}</span></div>
-    ${!back && cc[2].length > 1 ? `<nav class="subnav mob-only" aria-label="${cc[1]}">${cc[2].map(it => `<button ${navAttr(it)} class="chip ${itemOn(it) ? 'on' : ''}">${it[1]}${it[3] ? ` <span class="tn">${it[3]}</span>` : ''}</button>`).join('')}</nav>` : ''}
+    ${!back && cc[2].length > 1 ? `<nav class="subnav mob-only" aria-label="${cc[1]}">${cc[2].filter(it => isMain(it) || itemOn(it)).map(it => `<button ${navAttr(it)} class="chip ${itemOn(it) ? 'on' : ''}">${it[1]}${it[3] ? ` <span class="tn">${it[3]}</span>` : ''}</button>`).join('')}</nav>` : ''}
     <main class="main" id="main">${VIEWS[S.view]()}</main>
     </div></div>
   </div>
@@ -541,8 +562,10 @@ function render() {
   bind();
 }
 function moreSheet() {
+  const grp = gs => gs.map(([, g, items]) => `<p class="side-g">${g}</p><div class="sheet-grid">${items.map(it => `<button ${navAttr(it)} class="${itemOn(it) ? 'on' : ''}">${itIcon(it)}<span>${it[1]}</span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`).join('')}</div>`).join('');
+  const [a, b] = menuSplit(cats());
   modal(`<div class="sheet-head">${avatar(S.me.email)}<div><b>${esc(S.me.full_name || S.me.email)}</b><div class="sub">${esc(roleText(S.me))}</div></div></div>
-    ${cats().map(([, g, items]) => `<p class="side-g">${g}</p><div class="sheet-grid">${items.map(it => `<button ${navAttr(it)} class="${itemOn(it) ? 'on' : ''}">${itIcon(it)}<span>${it[1]}</span>${it[3] ? `<i class="badge">${it[3]}</i>` : ''}</button>`).join('')}</div>`).join('')}
+    ${grp(a)}${moreWrap(b, grp(b))}
     <p class="sub" style="margin-top:12px">${esc(C.APP_NAME)}${window.APP_VERSION ? ' · v' + esc(window.APP_VERSION) : ''}</p>
     <div class="btns" style="margin-top:8px">${C.WAREHOUSE_URL ? `<a class="btn ghost" data-wh href="${esc(C.WAREHOUSE_URL)}">${IC.wh} ไปเว็บคลัง RM/FG</a>` : ''}<button class="btn ghost" id="logout2">${IC.out} ออกจากระบบ</button><button class="btn ghost" data-close>ปิด</button></div>`, 'sheet');
   $$('#modal [data-nav]').forEach(b => b.onclick = () => { closeModal(); goNav(b); });
@@ -851,7 +874,7 @@ const VIEWS = {
         ${q.memo_approvers?.length ? memoChain(q) : ''}
         ${q.status === 'closed' ? `<div class="box"><h3>สรุปผลการซ่อม</h3><dl class="kv">
           ${kv('วิธีการแก้ไข', esc(q.fix_detail))}${kv('สาเหตุ', esc(q.root_cause))}${kv('อะไหล่ที่ใช้', esc(q.parts_used))}
-          ${kv('ค่าใช้จ่าย', money(q.cost_thb))}${kv('เริ่ม', fd(q.start_at))}${kv('เสร็จ', fd(q.end_at))}${kv('ระยะเวลา / Downtime', q.downtime_min != null ? q.downtime_min + ' นาที' : '')}
+          ${kv('ค่าใช้จ่าย', costMiss(q) ? '<span class="u-Critical">ยังไม่ได้กรอก</span>' : money(q.cost_thb))}${kv('เริ่ม', fd(q.start_at))}${kv('เสร็จ', fd(q.end_at))}${kv('ระยะเวลา / Downtime', q.downtime_min != null ? q.downtime_min + ' นาที' : '')}
           ${kv('ปิดงานโดย', esc(nm(q.closed_by)))}${kv('ผู้แจ้งยืนยัน', confirmText(q) + (q.confirm === 'bad' ? D.requests.filter(x => x.redo_of === q.id).map(x => ' · ใบใหม่ ' + jobLink(x.id)).join('') : ''))}</dl></div>` : ''}
         ${(() => { const r = (D.cal || []).find(x => x.request_id === q.id); return r ? `<div class="box"><div class="dash-h"><h3>ผลสอบเทียบ</h3>${calPill(r)}</div>${calDetail(r)}</div>` : ''; })()}
         </div>`],
@@ -1034,7 +1057,7 @@ const VIEWS = {
       <div class="tile"><b>${D.requests.filter(q => OPEN(q.status)).length}</b><span>ใบงานค้าง</span></div>
       <div class="tile"><b>${mttr.toFixed(1)}</b><span>MTTR (ชม./งาน)</span></div>
       <div class="tile"><b>${dt.toLocaleString()}</b><span>Downtime (นาที)</span></div>
-      <div class="tile"><b>${cost.toLocaleString()}</b><span>ค่าซ่อม (บาท)</span></div>
+      <div class="tile"><b>${cost.toLocaleString()}</b><span>ค่าซ่อม (บาท)${c.some(costMiss) ? ` · <b class="u-Critical">ยังไม่กรอก ${c.filter(costMiss).length} ใบ</b>` : ''}</span></div>
       <div class="tile"><b data-count="${onTime}" data-suffix="%">${onTime}%</b><span>PM/CAL ไม่เกินกำหนด</span></div>
     </div>
     <div class="grid2">
@@ -1048,12 +1071,13 @@ const VIEWS = {
   admin() {
     const hasNotify = D.profiles.some(p => 'notify_email' in p);
     const fdSel = (id, v, dis) => `<select id="${id}" class="inp" ${dis ? 'disabled' : ''}><option value="">สำรองทุกประเภท</option>${opts(OPT.fdType, v)}</select>`;
-    return `<div class="h-row"><h1>ผู้ใช้และสิทธิ์</h1><span class="sub">${D.profiles.length} คน · ใช้งาน ${activeUsers().length}</span>
+    return `<div class="h-row"><h1>ผู้ใช้และสิทธิ์</h1><span class="sub">${D.profiles.length} คน · ใช้งาน ${activeUsers().length}</span><button class="btn" id="uAdd">+ เพิ่มผู้ใช้</button>
       <label class="btn ghost" for="uImport" style="cursor:pointer">นำเข้าผู้ใช้จาก Excel</label><input id="uImport" type="file" accept=".xlsx,.xls" hidden><button class="btn" id="backupBtn">สำรองข้อมูลทั้งหมด</button></div>
     <div class="note" style="margin-bottom:14px">กด <b>สำรองข้อมูลทั้งหมด</b> สัปดาห์ละครั้ง แล้วเก็บไฟล์ไว้ในโฟลเดอร์ของแผนก (ใบงาน, ประวัติ, เครื่องจักร, ผู้ใช้, เอกสาร อยู่ในไฟล์ Excel เดียว) · ไฟล์รูปและเอกสารแนบไม่รวมอยู่ในไฟล์นี้</div>
     <div class="note" style="margin-bottom:14px">ผู้ใช้เข้าระบบด้วยบัญชี Microsoft 365 ของบริษัท เฉพาะอีเมลในรายการนี้ที่ติ๊ก “ใช้งาน” เท่านั้นที่เข้าได้ · Foreman Day รับใบงานตามประเภทเครื่อง (Mold / อื่นๆ ใช้ของเครื่องจักร) · <b>บทบาท Admin</b> = รับงานจาก Foreman ไปแจ้งซ่อมใน SAP / K2 และออก PO เท่านั้น · <b>ผู้ดูแลระบบ</b> = ติ๊กเพิ่ม ได้สิทธิ์ทุกอย่าง (ผู้ใช้ เครื่องจักร ตั้งค่า แก้ / ลบใบงาน)</div>
+    <div class="fbar"><label class="sr" for="uq">ค้นหาผู้ใช้</label><input id="uq" class="search" placeholder="ค้นหา ชื่อ / อีเมล / ชื่อย่อ / บทบาท" value="${esc(S.uq || '')}"><span class="sub" id="uqN" role="status"></span></div>
     <div class="tbl-wrap"><table><thead><tr><th>อีเมล</th><th>ชื่อที่แสดง</th>${hasShort() ? '<th title="อักษรย่อ/ชื่อเล่นในไฟล์ Excel เดิม ใส่ได้หลายชื่อคั่นด้วย , · ใช้จับคู่ตอนนำเข้า หน้าเว็บแสดงชื่อจริง">ชื่อย่อ</th>' : ''}<th>บทบาท</th><th>FD ดูแลประเภท</th><th title="สิทธิ์ทุกอย่าง: ผู้ใช้ เครื่องจักร ตั้งค่า แก้ / ลบใบงาน">ผู้ดูแลระบบ</th><th>อนุมัติ MEMO</th><th>ใช้งาน</th>${hasNotify ? '<th>รับอีเมล</th>' : ''}<th></th></tr></thead><tbody>
-    ${D.profiles.map((p, i) => `<tr class="${p.active === false ? 'off' : ''}"><td>${esc(p.email)}</td>
+    ${D.profiles.map((p, i) => `<tr class="${p.active === false ? 'off' : ''}" data-uq="${esc([p.email, p.full_name, p.short_name, roleText(p)].join(' ').toLowerCase())}"><td>${esc(p.email)}</td>
       <td><label class="sr" for="pn${i}">ชื่อ</label><input id="pn${i}" class="inp" value="${esc(p.full_name || '')}"></td>${hasShort() ? `<td><label class="sr" for="psn${i}">ชื่อย่อ</label><input id="psn${i}" class="inp short-inp" maxlength="20" value="${esc(p.short_name || '')}" placeholder="เช่น MM หรือ TON, Pang"></td>` : ''}
       <td><label class="sr" for="pr${i}">บทบาท</label><select id="pr${i}" class="inp" data-rolesel="${i}">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${p.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
       <td><label class="sr" for="pf${i}">Foreman Day ดูแลประเภท</label>${fdSel('pf' + i, p.fd_type, p.role !== 'foreman_day')}</td>
@@ -1355,13 +1379,16 @@ function memoChain(q) {
 }
 
 /* ---------- action forms ---------- */
+// งานที่ช่างภายนอกหรือ Vendor ทำ ต้องใส่ค่าใช้จ่าย หรือบอกว่ายังไม่ทราบ (ไม่เดาเป็น 0)
+const needCost = p => ['ex', 'pv'].includes(p);
+const costMiss = q => q.status === 'closed' && q.cost_thb == null && !['self_fix', 'purchase'].includes(q.job_type) && !q.in_house;
 function closeFields(p, q) {
   const own = p === 'ph', start = own ? '' : q?.down_since ? localInput(q.down_since) : q?.vendor_date ? q.vendor_date + 'T08:00' : q?.start_at ? localInput(q.start_at) : q ? localInput(q.created_at) : localInput(Date.now());
   return `<div class="form">
     <div class="field full"><label for="${p}Fix">${own ? 'สิ่งที่ทำ' : 'วิธีการแก้ไข'} *</label><textarea id="${p}Fix" class="inp" rows="2"></textarea></div>
     <div class="field"><label for="${p}Cause">สาเหตุ</label><input id="${p}Cause" class="inp"></div>
     <div class="field"><label for="${p}Parts">อะไหล่ที่ใช้</label><input id="${p}Parts" class="inp"></div>
-    <div class="field"><label for="${p}Cost">ค่าใช้จ่าย (บาท)</label><input id="${p}Cost" class="inp" type="number" min="0" step="0.01" value="${q?.quotation_amount ?? 0}"></div>
+    <div class="field"><label for="${p}Cost">ค่าใช้จ่าย (บาท)${needCost(p) ? ' *' : ''}</label><input id="${p}Cost" class="inp" type="number" min="0" step="0.01" value="${q?.quotation_amount ?? ''}" placeholder="ไม่มีค่าใช้จ่ายให้ใส่ 0">${needCost(p) ? `<label class="hint"><input type="checkbox" id="${p}NoCost"> ยังไม่ทราบค่าใช้จ่าย</label>` : ''}</div>
     <div class="field"><label for="${p}Start">เริ่ม</label><input id="${p}Start" class="inp" type="datetime-local" value="${start}"></div>
     <div class="field"><label for="${p}End">เสร็จ</label><input id="${p}End" class="inp" type="datetime-local" value="${localInput(Date.now())}"></div>
     <div class="field"><label for="${p}Down">ระยะเวลา / Downtime (นาที)</label><input id="${p}Down" class="inp" type="number" min="0" placeholder="ว่าง = คำนวณจากเวลาเริ่ม–เสร็จ"></div>
@@ -1393,11 +1420,12 @@ const issueCost = issues => issues.reduce((a, it) => a + Number(PT(it.part_no).u
 function readClose(p) {
   const v = id => ($('#' + p + id)?.value || '').trim();
   if (!v('Fix')) { toast(p === 'ph' ? 'กรอกสิ่งที่ทำ' : 'กรอกวิธีการแก้ไข'); return null; }
+  if (needCost(p) && v('Cost') === '' && !$('#' + p + 'NoCost')?.checked) { toast('ใส่ค่าใช้จ่าย ถ้าไม่มีให้ใส่ 0 หรือติ๊ก “ยังไม่ทราบ”'); $('#' + p + 'Cost')?.focus(); return null; }
   const s = v('Start') ? new Date(v('Start')) : null, e = v('End') ? new Date(v('End')) : new Date();
   const mins = v('Down') !== '' ? parseInt(v('Down')) : s ? Math.max(0, Math.round((e - s) / 6e4)) : null;
   const issues = readIssues(p); if (!issues) return null;
   const used = [v('Parts'), issueText(issues)].filter(Boolean).join(', ');
-  return { fix_detail: v('Fix'), root_cause: v('Cause') || null, parts_used: used || null, cost_thb: (parseFloat(v('Cost')) || 0) + issueCost(issues), start_at: s ? s.toISOString() : null, end_at: e.toISOString(), downtime_min: mins, closed_by: S.me.email, status: 'closed', ...(issues.length ? { parts_issue: issues } : {}) };
+  return { fix_detail: v('Fix'), root_cause: v('Cause') || null, parts_used: used || null, cost_thb: v('Cost') === '' ? issueCost(issues) || null : (parseFloat(v('Cost')) || 0) + issueCost(issues), start_at: s ? s.toISOString() : null, end_at: e.toISOString(), downtime_min: mins, closed_by: S.me.email, status: 'closed', ...(issues.length ? { parts_issue: issues } : {}) };
 }
 const box = (t, inner) => `<div class="box action"><h3>${t}</h3>${inner}</div>`;
 // ---------- ใบเสนอราคา (เทียบราคา 3 ใบ) + ฟอร์ม MEMO ----------
@@ -1415,14 +1443,14 @@ function quoteRows(q) {
   const qs = q.quotes?.length ? q.quotes : (M(q.machine_no).supplier ? [{ vendor: M(q.machine_no).supplier, chosen: true }] : []);
   const hasChosen = qs.some(x => x.chosen);
   return `<datalist id="vlist">${vendorNames(q.machine_no).map(v => `<option value="${esc(v)}">`).join('')}</datalist>
-  <div class="tbl-wrap"><table class="qtbl"><thead><tr><th>เลือก</th><th>Vendor</th><th>เลขที่ใบเสนอราคา</th><th>ราคารวม VAT (บาท)</th><th>ส่งของ (วัน)</th><th>ยืนราคาถึง</th><th>ไฟล์ใบเสนอราคา</th></tr></thead><tbody>${[0, 1, 2].map(i => { const x = qs[i] || {}; return `<tr>
-    <td class="c"><input type="radio" name="qC" value="${i}" ${x.chosen || (!hasChosen && !i) ? 'checked' : ''} aria-label="เลือกใบที่ ${i + 1}"></td>
-    <td><input class="inp" id="qV${i}" list="vlist" value="${esc(x.vendor || '')}" placeholder="Vendor ${i + 1}" aria-label="Vendor ${i + 1}"></td>
-    <td><input class="inp" id="qN${i}" value="${esc(x.no || '')}" aria-label="เลขที่ใบเสนอราคา ${i + 1}"></td>
-    <td><input class="inp" id="qA${i}" type="number" min="0" step="0.01" value="${x.amount ?? ''}" aria-label="ราคา ${i + 1}"></td>
-    <td><input class="inp" id="qL${i}" type="number" min="0" value="${x.lead ?? ''}" aria-label="ส่งของ ${i + 1}"></td>
-    <td><input class="inp" id="qX${i}" type="date" value="${esc(x.valid || '')}" aria-label="ยืนราคาถึง ${i + 1}"></td>
-    <td>${x.file ? `<span class="attw"><a class="file" href="${esc(attUrl(x.file) || '#')}" target="_blank" rel="noopener">แนบแล้ว</a><button class="attx" type="button" data-attdel="${esc(x.file)}" title="ลบไฟล์ใบเสนอราคาแถว ${i + 1}" aria-label="ลบไฟล์ใบเสนอราคาแถว ${i + 1}">×</button></span><br>` : ''}<input class="inp" id="qF${i}" type="file" aria-label="ไฟล์ใบเสนอราคา ${i + 1}"></td></tr>`; }).join('')}</tbody></table></div>
+  <div class="tbl-wrap q-wrap"><table class="qtbl"><thead><tr><th>เลือก</th><th>Vendor</th><th>เลขที่ใบเสนอราคา</th><th>ราคารวม VAT (บาท)</th><th>ส่งของ (วัน)</th><th>ยืนราคาถึง</th><th>ไฟล์ใบเสนอราคา *</th></tr></thead><tbody>${[0, 1, 2].map(i => { const x = qs[i] || {}; return `<tr>
+    <td class="c" data-l="เลือกใบที่ ${i + 1}"><input type="radio" name="qC" value="${i}" ${x.chosen || (!hasChosen && !i) ? 'checked' : ''} aria-label="เลือกใบที่ ${i + 1}"></td>
+    <td data-l="Vendor"><input class="inp" id="qV${i}" list="vlist" value="${esc(x.vendor || '')}" placeholder="Vendor ${i + 1}" aria-label="Vendor ${i + 1}"></td>
+    <td data-l="เลขที่ใบเสนอราคา"><input class="inp" id="qN${i}" value="${esc(x.no || '')}" aria-label="เลขที่ใบเสนอราคา ${i + 1}"></td>
+    <td data-l="ราคารวม VAT (บาท)"><input class="inp" id="qA${i}" type="number" min="0" step="0.01" value="${x.amount ?? ''}" aria-label="ราคา ${i + 1}"></td>
+    <td data-l="ส่งของ (วัน)"><input class="inp" id="qL${i}" type="number" min="0" value="${x.lead ?? ''}" aria-label="ส่งของ ${i + 1}"></td>
+    <td data-l="ยืนราคาถึง"><input class="inp" id="qX${i}" type="date" value="${esc(x.valid || '')}" aria-label="ยืนราคาถึง ${i + 1}"></td>
+    <td data-l="ไฟล์ใบเสนอราคา (ใบที่เลือกต้องแนบ)">${x.file ? `<span class="attw"><a class="file" href="${esc(attUrl(x.file) || '#')}" target="_blank" rel="noopener">แนบแล้ว</a><button class="attx" type="button" data-attdel="${esc(x.file)}" title="ลบไฟล์ใบเสนอราคาแถว ${i + 1}" aria-label="ลบไฟล์ใบเสนอราคาแถว ${i + 1}">×</button></span><br>` : ''}<input class="inp" id="qF${i}" type="file" aria-label="ไฟล์ใบเสนอราคา ${i + 1}"></td></tr>`; }).join('')}</tbody></table></div>
   <span class="hint">พิมพ์ชื่อ Vendor ใหม่ได้ · แนะนำ 3 ใบ · วิธี “เปรียบเทียบราคา” ต้องมีอย่างน้อย 2 ราย · ใบที่เลือกต้องแนบไฟล์</span>`;
 }
 function memoDefaults(q) {
@@ -4372,6 +4400,7 @@ function bind() {
     if (isOp()) return toast('ไม่พบเครื่อง ' + v);
     S.mq = v; S.view = 'machine'; render(); window.scrollTo(0, 0);
   };
+  $$('.side .side-more').forEach(d => d.ontoggle = () => { S.moreMenu = d.open; });
   $('#moreBtn') && ($('#moreBtn').onclick = moreSheet);
   $$('[data-scanqr]').forEach(b => b.onclick = openScanner);
   $('#refresh').onclick = () => { reload(); toast('รีเฟรชข้อมูลแล้ว'); };
@@ -4396,6 +4425,8 @@ function bind() {
   $$('[data-ckx]').forEach(b => b.onclick = () => ckExport(Number(b.dataset.ckx)));
   $('#ckNg') && ($('#ckNg').onchange = e => { S.ckNg = e.target.checked; render(); });
   const ckF = () => { const k = (S.ckq || '').trim().toLowerCase(); $$('#main [data-q]').forEach(el => el.hidden = !!k && !el.dataset.q.includes(k)); };
+  const uF = () => { const k = (S.uq || '').trim().toLowerCase(), rs = [...$$('#main [data-uq]')]; rs.forEach(el => el.hidden = !!k && !el.dataset.uq.includes(k)); $('#uqN').textContent = k ? `พบ ${rs.filter(el => !el.hidden).length} คน` : ''; };
+  if ($('#uq')) { $('#uq').oninput = e => { e.stopPropagation(); S.uq = e.target.value; uF(); }; uF(); $('#uAdd').onclick = () => { $('#fPreset').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#psEmail').focus({ preventScroll: true }); }; }
   $('#ckq') && ($('#ckq').oninput = e => { S.ckq = e.target.value; ckF(); }); ckF();
   $('#pfForm') && ($('#pfForm').onclick = exportForm);
   $('#mTplX') && ($('#mTplX').onclick = machineTplExport);

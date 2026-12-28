@@ -45,7 +45,7 @@ await open(A);await p.fill('#exRef','SAP-9');await p.click('[data-act=admin_repo
 a=await J(A);ok(a.status==='ext_repair'&&a.hold_reason===null,'next step clears the pause');
 // downtime defaults from the machine-stop time
 await as(U(3));await open(A);ok((await p.inputValue('#exStart'))===local(a.down_since),'close form starts from the machine-stop time');
-await p.fill('#exFix','เปลี่ยน Load cell');await p.click('[data-act=close_ext]');await W(800);
+await p.fill('#exFix','เปลี่ยน Load cell');await p.fill('#exCost','0');await p.click('[data-act=close_ext]');await W(800);
 a=await J(A);ok(a.status==='closed'&&a.downtime_min>=115&&a.downtime_min<=125,'downtime ≈ 120 minutes from machine-stop time ('+a.downtime_min+')');
 // stale view carries the pause reason
 const B=(await q({op:'insert',t:'requests',payload:{machine_no:'M-01',symptom:'ค้าง',status:'pending_fd'},f:[],order:[],email:'',headers:H(U(5)),ret:true,single:true})).data.id;

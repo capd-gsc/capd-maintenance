@@ -76,7 +76,7 @@ const J2=(await Q('insert','requests',{machine_no:machine,symptom:'ฟันจ�
 await Q('update','requests',{status:'wait_admin',job_type:'normal',repair_unit:'FM'},[['id',J2]],fdTest);
 await Q('update','requests',{status:'ext_repair',external_ref:'K2-1'},[['id',J2]],admin);
 await as(fdTest);await p.goto(env.url+'?job='+J2);await W(900);
-await p.fill('#exFix','เปลี่ยน Grip');await p.selectOption('#exPt0','TS-GRIP');await p.fill('#exPq0','1');await p.click('[data-act=close_ext]');await W(900);
+await p.fill('#exFix','เปลี่ยน Grip');await p.fill('#exCost','0');await p.selectOption('#exPt0','TS-GRIP');await p.fill('#exPq0','1');await p.click('[data-act=close_ext]');await W(900);
 j=await one('select * from requests where id=$1',[J2]);t=await one("select * from part_tx where request_id=$1",[J2]);
 ok(j.status==='closed'&&t&&Number(t.qty)===-1&&t.machine_no===machine,'closing a job issues the part against the job and machine');
 ok(await stock('TS-GRIP')===6&&Number(j.cost_thb)>=2400,'stock 6, part cost added to the job');

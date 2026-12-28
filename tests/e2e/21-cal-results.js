@@ -43,7 +43,7 @@ await db.query('alter table requests disable trigger user');await db.query("upda
 const p=await page();await login(p,mem);await p.goto(env.url+'?job='+jid);await p.waitForTimeout(1200);
 ok(await p.locator('#crRows .cr-row').count()===2&&await p.inputValue('#crRows .cr-row:nth-child(1) [data-c=ref]')==='100'&&await p.inputValue('#crRows .cr-row:nth-child(1) [data-c=read]')==='','points and tolerance come from the last result, readings are empty');
 ok(await p.inputValue('#crLab')==='Lab A','lab filled from the job vendor');
-await p.fill('#pvFix','สอบเทียบตามแผน');await p.setInputFiles('#pvCert',{name:'cert.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF')});
+await p.fill('#pvFix','สอบเทียบตามแผน');await p.fill('#pvCost','0');await p.setInputFiles('#pvCert',{name:'cert.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF')});
 await p.click('[data-act=close_special]');await p.waitForTimeout(400);ok((await one('select status s from requests where id=$1',[jid])).s==='po_vendor','job stays open until the result is filled in');
 const d1=await day(3);await p.fill('#crDate',d1);await p.fill('#crCert','C-77');
 await p.fill('#crRows .cr-row:nth-child(1) [data-c=read]','100.2');await p.fill('#crRows .cr-row:nth-child(2) [data-c=read]','201');
