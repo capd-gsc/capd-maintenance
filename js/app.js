@@ -285,10 +285,43 @@ async function reload() {
     render();
   } catch (e) { fail(e); }
 }
+// ผู้แจ้งยืนยันหลังปิดงาน (ภายใน 14 วัน) · ยังไม่หาย = ระบบเปิดใบใหม่ให้ Foreman Day
+const needConfirm = q => 'confirm' in q && !q.confirm && q.status === 'closed' && q.reporter === S.me.email && !['pmcal', 'purchase', 'self_fix'].includes(q.job_type) && Date.now() - new Date(q.updated_at) < 14 * 864e5;
+const cfBtns = q => `<div class="btns"><button class="btn ok" data-cfok="${esc(q.id)}">ใช้ได้แล้ว</button><button class="btn bad" data-cfbad="${esc(q.id)}">ยังไม่หาย</button></div>`;
+const confirmHome = () => { const rs = D.requests.filter(needConfirm); return rs.length ? `<section class="box cf-box"><h3>ซ่อมเสร็จแล้ว ช่วยยืนยันว่าเครื่องใช้ได้ (${rs.length})</h3>${rs.map(q => `<div class="cf-row"><button class="cf-t" data-open="${esc(q.id)}"><b>${esc(q.machine_no || '')} · ${esc(String(q.symptom || '').slice(0, 80))}</b><span class="sub">${esc(q.id)} · แก้ไข: ${esc(String(q.fix_detail || '-').slice(0, 80))}</span></button>${cfBtns(q)}</div>`).join('')}</section>` : ''; };
+const confirmBox = q => needConfirm(q) ? `<section class="box cf-box"><h3>เครื่องใช้ได้แล้วหรือยัง</h3><p class="sub" style="margin-top:0">ลองใช้เครื่องก่อน แล้วยืนยันผล · ถ้ายังไม่หาย ระบบจะเปิดใบใหม่ให้ Foreman Day ทันที</p>${cfBtns(q)}</section>` : '';
+const confirmText = q => q.confirm ? `<b class="${q.confirm === 'ok' ? 'u-Low' : 'u-Critical'}">${q.confirm === 'ok' ? 'ใช้ได้แล้ว' : 'ยังไม่หาย'}</b> · ${fd(q.confirm_at)}${q.confirm_note ? ' · ' + esc(q.confirm_note) : ''}` : '';
+const jobLink = id => `<a href="#" class="folio" data-open="${esc(id)}">${esc(id)}</a>`;
+async function sendConfirm(id, ok, note, down) {
+  const { data, error } = await sb.rpc('confirm_fix', { p_id: id, p_ok: ok, p_note: note || null, p_down: !!down });
+  if (error) { fail(error); return false; }
+  toast(ok ? 'ขอบคุณครับ บันทึกแล้ว' : `เปิดใบใหม่ ${data} แล้ว รอ Foreman Day พิจารณา`);
+  if (data) { closeModal(); await loadAll(); openDetail(data); } else await reload();
+  return true;
+}
+function confirmBad(id) {
+  const q = D.requests.find(x => x.id === id); if (!q) return;
+  modal(`<h2>ยังไม่หาย: ${esc(q.machine_no || '')}</h2><p class="sub" style="margin-top:0">ระบบจะเปิดใบใหม่ต่อจาก ${esc(q.id)} ส่งให้ Foreman Day</p>
+    <div class="field"><label for="cfNote">อาการที่ยังเหลือ *</label><textarea id="cfNote" class="inp" rows="3"></textarea></div>
+    <label class="chk"><input type="checkbox" id="cfDown"> เครื่องหยุดใช้งาน</label>
+    <div class="btns" style="margin-top:12px"><button class="btn bad" id="cfGo">ส่งให้ Foreman Day</button><button class="btn ghost" data-close>ยกเลิก</button></div>`);
+  $('#cfGo').onclick = async () => { const n = $('#cfNote').value.trim(); if (!n) return toast('ใส่อาการที่ยังเหลือ'); $('#cfGo').disabled = true; if (!await sendConfirm(id, false, n, $('#cfDown').checked) && $('#cfGo')) $('#cfGo').disabled = false; };
+}
+// เครื่องที่ฉันเป็นผู้ดูแล (Responsibility) มีใบซ่อมค้าง ถึงแม้ยังไม่ใช่คิวของฉัน
+function myMachBox() {
+  const mine = new Set(myTasks().map(q => q.id)), rs = D.requests.filter(q => OPEN(q.status) && !['pmcal', 'purchase'].includes(q.job_type) && q.machine_no && M(q.machine_no).responsibility === S.me.email && !mine.has(q.id)).sort((a, b) => !!b.machine_down - !!a.machine_down);
+  return rs.length ? `<section class="box mm-box"><h3>เครื่องที่คุณดูแล มีงานซ่อมค้าง (${rs.length})</h3><div class="jobs">${rs.map(jobCard).join('')}</div></section>` : '';
+}
+// MEMO ที่ถึงคิวฉันอนุมัติ: ขึ้นบนสุดของหน้าภาพรวม (หน้าแรกของ Manager)
+function memoBox() {
+  const rs = D.requests.filter(q => q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email);
+  return rs.length ? `<section class="box cf-box memo-box noprint"><h3>MEMO รอคุณอนุมัติ (${rs.length})</h3>${rs.map(q => `<div class="cf-row"><div class="cf-t"><b>${q.machine_no ? esc(q.machine_no) + ' · ' : ''}${esc(String(q.symptom || '').slice(0, 80))}</b><span class="sub">${esc(q.memo_no || q.id)}${q.vendor ? ' · ' + esc(q.vendor) : ''}${q.quotation_amount != null ? ` · <b>${money(q.quotation_amount)}</b>` : ''}</span></div><div class="btns"><button class="btn" data-open="${esc(q.id)}" data-goact="1">พิจารณา MEMO</button></div></div>`).join('')}</section>` : '';
+}
 const addLog = (id, action) => sb.from('request_logs').insert({ request_id: id, action, actor: S.me.email });
 
 // งานของฉัน = เฉพาะใบงานที่รอให้ฉันดำเนินการ (Admin ดูทั้งหมดได้ที่หน้าใบงาน)
-function myTasks() { return D.requests.filter(q => OPEN(q.status) && isMine(q)); }
+// นอกเวลา Admin งาน High ที่รออนุมัติเป็นงานของ Foreman Shift ด้วย
+function myTasks() { return D.requests.filter(q => OPEN(q.status) && (isMine(q) || (role() === 'foreman_shift' && canNightApprove(q)))); }
 function planList() {
   const out = [], today = new Date(); today.setHours(0, 0, 0, 0);
   for (const m of D.machines) {
@@ -570,7 +603,7 @@ function jobCard(q) {
 // สิ่งที่ฉันต้องทำต่อในใบงานนี้ (ชื่อปุ่มในการ์ดหน้าหลัก)
 function nextAct(q) {
   switch (q.status) {
-    case 'pending_fd': return q.job_type === 'purchase' ? 'พิจารณาคำขอซื้อ' : 'อนุมัติซ่อม / ส่งกลับ';
+    case 'pending_fd': return q.job_type === 'purchase' ? 'พิจารณาคำขอซื้อ' : canFD(q.machine_no) ? 'อนุมัติซ่อม / ส่งกลับ' : 'อนุมัติซ่อมด่วน';
     case 'returned': return 'แก้ไขแล้วส่งใหม่';
     case 'wait_admin': return 'แจ้งซ่อม SAP / K2';
     case 'ext_repair': return !q.external_ref && isSap() && !canFD(q.machine_no) ? 'ใส่เลขที่ SAP / K2' : 'สรุปผลและปิดงาน';
@@ -696,7 +729,7 @@ const VIEWS = {
     ].filter(Boolean).join('');
     return `<div class="hello"><h1>สวัสดี, ${esc(String(S.me.full_name || S.me.email).split(' ')[0])}</h1><span class="sub">${esc(roleText(S.me))}${t.length ? ` · มี ${t.length} งานรอคุณ` : ' · ไม่มีงานค้าง'}</span></div>
     <div class="shortcuts">${shortcuts}</div>
-    ${canCrew() ? repBox() : ''}
+    ${confirmHome()}${canCrew() ? repBox() : ''}${myMachBox()}
     ${rem.length ? `<div class="remind"><b>${IC.cal} PM / CAL ที่ต้องเริ่มดำเนินการ</b>${rem.map(q => { const d = daysLeft(q.due_date); return `<div class="rrow" data-open="${esc(q.id)}"><span class="tier t${tierOf(d)}">ขั้น ${tierOf(d)}</span><span><b>${esc(q.machine_no)}</b> ${esc(q.pmcal_kind)} ครบกำหนด ${fd(q.due_date)} · ${d < 0 ? 'เกิน ' + (-d) : 'อีก ' + d} วัน</span><span class="sub">${esc(nm(q.assignee))}</span></div>`; }).join('')}</div>` : ''}
     <div class="home-grid">
       <section class="stack" id="homeTasks">
@@ -784,7 +817,7 @@ const VIEWS = {
       <div><span>ความเร่งด่วน</span><b class="u-${esc(q.urgency)}">${esc(q.urgency)}</b>${q.machine_down && OPEN(q.status) ? ' · <b class="u-Critical">เครื่องหยุด</b>' : ''}${sla(q) ? ` · ${dueBadge(q)}` : ''}</div>
       <div><span>${OPEN(q.status) ? 'รอ' : 'สถานะ'}</span><b>${OPEN(q.status) ? esc(ownerText(q)) : q.status === 'closed' ? 'ปิดงานแล้ว' : 'ยกเลิกแล้ว'}</b></div>
     </div>
-    ${jobFlow(q)}${reviewBox(q)}
+    ${confirmBox(q)}${jobFlow(q)}${reviewBox(q)}
     <div class="detail1">
         ${OPEN(q.status) ? holdBox(q) : ''}${actionArea(actions(q))}
         ${tabs('job', [['info', 'ข้อมูลใบงาน', `<div class="stack">
@@ -795,6 +828,7 @@ const VIEWS = {
           ${sla(q) ? kv('กำหนดเสร็จ', `${fdt(sla(q).due)} ${dueBadge(q)}${q.held_min ? ` <span class="sub">(รวมพักงาน ${dur(q.held_min * 6e4)})</span>` : ''}`) : ''}
           ${kv('ผู้เปิดใบงาน', esc(nm(q.reporter)) + ' · ' + fd(q.created_at))}
           ${kv('อาการที่พบ', esc(q.symptom))}
+          ${kv('ต่อจากใบงาน', q.redo_of ? jobLink(q.redo_of) : '')}
           ${kv('วิธีแก้ไขเบื้องต้น', esc(q.first_fix))}
           ${kv('เครื่องหยุด', q.machine_down ? '<span class="u-Critical">หยุดใช้งาน</span>' + (q.down_since ? ' ตั้งแต่ ' + fd(q.down_since) + (OPEN(q.status) ? ` (${daysSince(q.down_since)} วัน)` : '') : '') : '')}
           ${kv('พักงาน', q.hold_reason ? esc(q.hold_reason) + (q.hold_note ? ' · ' + esc(q.hold_note) : '') + ' · ตั้งแต่ ' + fd(q.hold_since) : '')}
@@ -818,7 +852,7 @@ const VIEWS = {
         ${q.status === 'closed' ? `<div class="box"><h3>สรุปผลการซ่อม</h3><dl class="kv">
           ${kv('วิธีการแก้ไข', esc(q.fix_detail))}${kv('สาเหตุ', esc(q.root_cause))}${kv('อะไหล่ที่ใช้', esc(q.parts_used))}
           ${kv('ค่าใช้จ่าย', money(q.cost_thb))}${kv('เริ่ม', fd(q.start_at))}${kv('เสร็จ', fd(q.end_at))}${kv('ระยะเวลา / Downtime', q.downtime_min != null ? q.downtime_min + ' นาที' : '')}
-          ${kv('ปิดงานโดย', esc(nm(q.closed_by)))}</dl></div>` : ''}
+          ${kv('ปิดงานโดย', esc(nm(q.closed_by)))}${kv('ผู้แจ้งยืนยัน', confirmText(q) + (q.confirm === 'bad' ? D.requests.filter(x => x.redo_of === q.id).map(x => ' · ใบใหม่ ' + jobLink(x.id)).join('') : ''))}</dl></div>` : ''}
         ${(() => { const r = (D.cal || []).find(x => x.request_id === q.id); return r ? `<div class="box"><div class="dash-h"><h3>ผลสอบเทียบ</h3>${calPill(r)}</div>${calDetail(r)}</div>` : ''; })()}
         </div>`],
           ['files', 'ไฟล์แนบ', att ? `<div class="box"><div class="atts">${att}</div></div>` : '<div class="empty">ยังไม่มีไฟล์แนบ</div>', nAtt || null],
@@ -956,6 +990,7 @@ const VIEWS = {
     const sel = (k, l) => `<button class="btn ${f === k ? '' : 'ghost'} sm" data-dash="${k}">${l}</button>`;
     return `<div class="h-row"><h1>ภาพรวมงานบำรุงรักษา</h1><span class="sub">ข้อมูล ณ ${fdt(now)} · อัปเดตเองทุก 1 นาที</span>
       <span class="dash-f">${sel('all', 'ทั้งหมด')}${sel('test', 'เครื่องทดสอบ')}${sel('mc', 'เครื่องจักร / Mold / อื่นๆ')}<button class="btn ghost sm" id="dashPrint">พิมพ์ / PDF</button></span></div>
+    ${memoBox()}
     <section class="box dash-sec"><div class="dash-h"><h2>สถานะเครื่องจักร</h2><span class="sub">${ms.length} เครื่องที่ใช้งาน · ไม่นับเครื่อง Inactive</span></div>
       <div class="dash-bar" role="img" aria-label="${SM.map(([k, l]) => l + ' ' + cnt[k]).join(' · ')}">${SM.map(([k]) => cnt[k] ? `<i class="ms-${k}" style="flex:${cnt[k]} 1 0"></i>` : '').join('')}</div>
       <div class="dash-tiles">${SM.map(([k, l, h]) => `<div class="dash-tile"><span><i class="dot ms-${k}"></i>${l}</span><b data-count="${cnt[k]}">${cnt[k]}</b><small>${h}</small></div>`).join('')}</div>
@@ -1531,7 +1566,7 @@ function actions(q) {
   const me = S.me.email, mine = isMine(q) || isAdmin();
   const waitNote = () => `<div class="note">ขั้นตอนนี้รอ <b>${esc(ownerText(q))}</b></div>`;
   const nightBox = () => box('ซ่อมด่วนนอกเวลา Admin (High)', `<p class="sub" style="margin-top:0">ส่งช่างซ่อมได้ทันที ไม่ต้องรอ Admin · Admin จะใส่เลขที่ SAP / K2 ภายหลังในเวลาทำงาน</p>
-      <div class="choice"><label><input type="radio" name="ntUnit" value="RMT" checked> <b>RMT</b> · แจ้ง SAP ภายหลัง</label><label><input type="radio" name="ntUnit" value="FM"> <b>FM</b> · แจ้ง K2 ภายหลัง</label></div>
+      <div class="choice"><label><input type="radio" name="ntUnit" value="RMT"> <b>RMT</b> · แจ้ง SAP ภายหลัง</label><label><input type="radio" name="ntUnit" value="FM"> <b>FM</b> · แจ้ง K2 ภายหลัง</label></div>
       <div class="form" style="margin-top:10px"><div class="field full"><label for="ntNote">ติดต่อช่าง / หมายเหตุ</label><input id="ntNote" class="inp" placeholder="เช่น โทรแจ้งช่าง RMT กะดึก คุณ…"></div></div>
       <div class="btns" style="margin-top:12px"><button class="btn ok" data-act="night_approve">อนุมัติซ่อมด่วน</button></div>`);
   const back = q.return_note ? `<div class="note" style="margin-bottom:10px">${esc(q.return_note)}</div>` : '';
@@ -1543,7 +1578,7 @@ function actions(q) {
           <div class="field"><label for="apNote">หมายเหตุ (ต้องกรอกถ้าไม่อนุมัติ)</label><input id="apNote" class="inp"></div></div>
         <div class="btns" style="margin-top:12px"><button class="btn ok" data-act="fd_approve">อนุมัติคำขอซื้อ</button><button class="btn bad" data-act="fd_reject">ไม่อนุมัติ · ส่งกลับ</button></div>`);
       return box('Foreman Day: อนุมัติซ่อม' + (!fdsFor(q.machine_no).includes(me) && fdsFor(q.machine_no).length ? ' <span class="sub">(แทน ' + esc(fdsFor(q.machine_no).map(nm).join(', ')) + ')</span>' : ''), (q.approved_at ? back : '') + `<div class="choice">
-        <label><input type="radio" name="apType" value="RMT" checked> <b>Normal · RMT</b> · Admin แจ้งซ่อมผ่าน SAP</label>
+        <label><input type="radio" name="apType" value="RMT"> <b>Normal · RMT</b> · Admin แจ้งซ่อมผ่าน SAP</label>
         <label><input type="radio" name="apType" value="FM"> <b>Normal · FM</b> · Admin แจ้งซ่อมผ่าน K2</label>
         <label><input type="radio" name="apType" value="special"> <b>Special</b> · ขอใบเสนอราคา Vendor → MEMO → Manager App → PO</label></div>
         <div class="form" style="margin-top:10px">
@@ -2050,6 +2085,18 @@ async function machineUsage(mno) {
   $$('#modal [data-open-close]').forEach(a => a.onclick = e => { e.preventDefault(); closeModal(); openDetail(a.dataset.openClose); });
 }
 
+// ช่องทางซ่อมไม่เลือกไว้ล่วงหน้า: ปุ่มอนุมัติบอกปลายทาง และยังส่งไม่ได้จนกว่าจะเลือก
+function needPick(name) {
+  if (document.querySelector(`input[name=${name}]:checked`)) return true;
+  const box = document.querySelector(`input[name=${name}]`)?.closest('.choice');
+  box?.classList.add('need'); box?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  toast(name === 'ntUnit' ? 'เลือกก่อนว่าส่ง RMT หรือ FM' : 'เลือกช่องทางซ่อมก่อน: RMT, FM หรือ Special'); return false;
+}
+function bindPick(name, btn, text) {
+  $$(`input[name=${name}]`).forEach(i => i.addEventListener('change', () => {
+    i.closest('.choice').classList.remove('need'); const b = $(`#actArea [data-act=${btn}]`); if (b) b.textContent = text(i.value); buildActbar();
+  }));
+}
 async function act(a) {
   const q = D.requests.find(x => x.id === S.sel); if (!q) return;
   const me = S.me.email, now = new Date().toISOString(), v = id => ($('#' + id)?.value || '').trim();
@@ -2057,6 +2104,7 @@ async function act(a) {
   try {
     switch (a) {
       case 'fd_approve': {
+        if (q.job_type !== 'purchase' && !needPick('apType')) return;
         const t = q.job_type === 'purchase' ? 'purchase' : document.querySelector('input[name=apType]:checked').value;
         if (t === 'purchase') { patch = { status: 'quotation', job_type: 'purchase', assignee: v('apAssignee') || me }; log = 'Foreman Day อนุมัติคำขอซื้อ · ผู้รับผิดชอบ ' + nm(patch.assignee); }
         else if (t === 'special') { patch = { status: 'quotation', job_type: 'special', assignee: v('apAssignee') || me }; log = 'Foreman Day อนุมัติ · Special · ผู้รับผิดชอบ ' + nm(patch.assignee); }
@@ -2066,6 +2114,7 @@ async function act(a) {
         if (v('apNote')) log += ' · ' + v('apNote'); msg = 'อนุมัติแล้ว'; break;
       }
       case 'night_approve': {
+        if (!needPick('ntUnit')) return;
         const t = document.querySelector('input[name=ntUnit]:checked').value;
         patch = { status: 'ext_repair', job_type: 'normal', repair_unit: t, return_note: null };
         log = `${ROLES[role()] || ''} อนุมัติซ่อมด่วนนอกเวลา · ส่ง ${t} · รอ Admin ใส่เลขที่ ${t === 'FM' ? 'K2' : 'SAP'} ภายหลัง` + (v('ntNote') ? ' · ' + v('ntNote') : ''); msg = 'อนุมัติซ่อมด่วนแล้ว'; break;
@@ -2672,6 +2721,7 @@ function opHome() {
   const done = ms.filter(m => ckToday(m.machine_no)).length, mine = (D.ckRuns || []).filter(r => r.actor === S.me.email && r.run_date === todayIso()).length;
   return `<div class="hello"><h1>สวัสดี, ${esc(String(S.me.full_name || S.me.email).split(' ')[0])}</h1><span class="sub">ผู้ใช้เครื่อง · วันนี้คุณตรวจแล้ว ${mine} เครื่อง</span></div>
     <button class="ck-scan" data-scanqr>${IC.qr}<span><b>สแกน QR ที่เครื่อง</b><small>เพื่อตรวจก่อนใช้งาน หรือแจ้งซ่อม</small></span></button>
+    ${confirmHome()}
     <button class="btn ghost op-map" data-nav="new">${IC.new}<span>แจ้งซ่อม (เครื่องเสีย / ผิดปกติ)</span></button>
     ${(() => { const mine = D.requests.filter(q => q.reporter === S.me.email).slice(0, 5); return mine.length ? `<h3 class="sec">แจ้งซ่อมของฉัน</h3><div class="ck-mlist">${mine.map(q => `<button class="ck-m" data-open="${esc(q.id)}"><span class="ck-mn"><b class="mono">${esc(q.id)}</b> ${esc(q.machine_no || '')}<small>${esc(String(q.symptom || '').slice(0, 60))}</small></span>${pill(q.status)}</button>`).join('')}</div>` : ''; })()}
     ${opsHome()}
@@ -4250,6 +4300,10 @@ function bind() {
   $$('[data-dash]').forEach(b => b.onclick = () => { S.dashType = b.dataset.dash; render(); });
   $('#dashPrint') && ($('#dashPrint').onclick = () => window.print());
   $$('[data-repopen]').forEach(b => b.onclick = () => repOpen(b.dataset.repopen)); $$('[data-repno]').forEach(b => b.onclick = () => repDismiss(b.dataset.repno));
+  $$('[data-cfok]').forEach(b => b.onclick = async () => { b.disabled = true; if (!await sendConfirm(b.dataset.cfok, true)) b.disabled = false; });
+  $$('[data-cfbad]').forEach(b => b.onclick = () => confirmBad(b.dataset.cfbad));
+  bindPick('apType', 'fd_approve', v => v === 'special' ? 'อนุมัติ · Special' : 'อนุมัติ · ส่ง ' + v);
+  bindPick('ntUnit', 'night_approve', v => 'อนุมัติซ่อมด่วน · ส่ง ' + v);
   $$('[data-newfor]').forEach(b => b.onclick = () => { if (S.rep) { S.rep = null; S.prefillSym = null; } S.prefill = b.dataset.newfor; S.view = 'new'; render(); window.scrollTo(0, 0); });
   bindOps();
   $$('[data-gdedit]').forEach(b => b.onclick = () => guideForm(b.dataset.gdedit));

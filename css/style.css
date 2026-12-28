@@ -1284,3 +1284,15 @@ button.cq{cursor:pointer}button.cq:hover{outline:2px solid var(--p);outline-offs
   .qr-sheet.paper-roll .qr-txt em,.qr-sheet.paper-roll .qr-txt small{color:#000}
   .tag-sheet.paper-roll .tag{height:39.5mm}
 }
+/* ยืนยันหลังซ่อม · MEMO รออนุมัติ · เครื่องที่ฉันดูแล */
+.cf-box{margin-bottom:14px;border-color:var(--p)}
+.mm-box{margin-bottom:14px}
+.cf-box h3,.mm-box h3{margin-top:0}
+.cf-row{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}
+.cf-row:first-of-type{border-top:0}
+.cf-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left;background:none;border:0;padding:0;color:inherit;font:inherit;overflow-wrap:anywhere}
+button.cf-t{cursor:pointer}
+.cf-row .btns{flex:none;margin:0}
+.choice.need label{border-color:var(--bad)}
+@media(max-width:700px){.cf-row{flex-direction:column;align-items:stretch}.cf-box .btns{display:flex}.cf-box .btns .btn{flex:1;min-height:46px}}
+.ck-scan + .cf-box{margin-top:12px}
