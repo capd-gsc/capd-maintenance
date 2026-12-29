@@ -35,7 +35,7 @@ await save({id:a,name:'สมใจ',shift:'A',active:true,skills:[{m:'T-01',l:'
 await rate(a,K,0);ok(!(await tlv('สมใจ','ขับโฟล์คลิฟท์')),'rating cleared from the cell');await rate(a,K,4);
 ok(!(await Q('select','crew_tasks',null,[],'')).data?.length&&(await Q('select','crew_tasks',null,[],OP)).data.length===2&&!!(await Q('insert','crew_tasks',{name:'ลัด'},[],admin)).error&&!!(await Q('insert','crew_skip',{machine_no:'T-01'},[],admin)).error,'read for users only, no direct writes');
 // ---------- หน้าเว็บ ----------
-const go=async(p,v)=>{await p.evaluate(v=>document.querySelector(`.tnav [data-nav="${v}"]`).click(),v);await p.waitForTimeout(400)};
+const go=async(p,v)=>{await p.evaluate(v=>menuTo(v),v);await p.waitForTimeout(400)};
 const p=await page();p.setDefaultTimeout(5000);await login(p,fs1);await go(p,'crew');await p.click('[data-cwt="mx"]');await p.click('[data-cwg="helper"]');
 let t=await p.textContent('.mx thead');ok(!t.includes('M-01')&&t.includes('ขับโฟล์คลิฟท์')&&t.includes('5ส'),'matrix: hidden machine gone, tasks shown as columns');
 await p.click(`[data-rate="${pit}|${K}"]`);ok(/ขับโฟล์คลิฟท์/.test(await p.textContent('#modal')),'task name in the rating box');await p.click('.rate [data-lv="1"]');await p.waitForTimeout(900);ok(await tlv('ปิติ','ขับโฟล์คลิฟท์')===1,'task rated from the matrix');

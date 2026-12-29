@@ -44,6 +44,7 @@ const SUITES = [
   { name: '34-skill-layout', mode: 'trial' },
   { name: '35-booking-calendar', mode: 'trial' },
   { name: '36-my-home', mode: 'trial' },
+  { name: '37-menu-groups', mode: 'trial' },
   { name: '13-upgrade-legacy-db', mode: 'upgrade' },
   { name: '12-parts-purchase', mode: 'upgrade', label: '12-parts (after upgrade)' }
 ];

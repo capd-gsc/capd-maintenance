@@ -1,5 +1,13 @@
 // Before acting on an element, do what a person would: open the ⋯ menu or the tab that holds it.
+// menuTo(view): open a page from the side menu; pages that share one menu are reached through their tab
 module.exports = function reveal(page) {
+  page.addInitScript(() => {
+    window.menuTo = v => {
+      const q = s => document.querySelector(s), of = { shift: 'duty', duty: 'shift', map: 'checks', vscore: 'vendors', contracts: 'vendors', docs: 'guides', repeat: 'report', budget: 'report' };
+      const b = q(`.tnav [data-nav="${v}"]`); if (b) return b.click();
+      q(`.tnav [data-nav="${of[v]}"]`).click(); q(`#main .tabs [data-nav="${v}"]`).click();
+    };
+  });
   const show = sel => page.evaluate(s => {
     let list; try { list = [...document.querySelectorAll(s)]; } catch (x) { return; }
     for (const e of list.slice(0, 1)) {

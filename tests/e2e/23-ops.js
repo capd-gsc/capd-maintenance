@@ -66,7 +66,7 @@ const ct={kind:'ประกัน',vendor:'V Co',machines:['T-01'],end_date:iso
 r=await Q('insert','budgets',{id:'2026-PM',year:2026,kind:'PM',amount:1},[],mem);ok(!!r.error,'member cannot set a budget');
 
 // --- หน้าเว็บ ---
-const go=async(p,v)=>{await p.evaluate(v=>document.querySelector(`.tnav [data-nav="${v}"]`).click(),v);await p.waitForTimeout(500)};
+const go=async(p,v)=>{await p.evaluate(v=>menuTo(v),v);await p.waitForTimeout(500)};
 const pf=await page();await login(pf,fd);
 await go(pf,'budget');await pf.click('#bgSet');await pf.fill('#bg-REPAIR','3000');await pf.click('#bgGo');await pf.waitForTimeout(1200);const spent=(await one("select coalesce(sum(cost_thb),0)::int n from requests where status='closed' and job_type not in ('pmcal','purchase') and extract(year from coalesce(end_at,updated_at) at time zone 'Asia/Bangkok')=extract(year from now() at time zone 'Asia/Bangkok')")).n;
 const bt=await pf.locator('.bg',{hasText:'งานซ่อม'}).textContent();ok(bt.includes(spent.toLocaleString()+' บาท')&&bt.includes('รอจ่าย 700')&&bt.includes('งบ 3,000'),'budget: spent and committed');await pf.screenshot({path:'ops-budget.png',fullPage:true});

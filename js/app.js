@@ -498,8 +498,25 @@ async function enter(session) {
 
 /* =================== SHELL =================== */
 // สีประจำหมวด (style.css: --c-…) · เมนู ปุ่มลัด และแถบล่างใช้สีเดียวกัน
-const CAT_OF = { dash: 'over', home: 'work', new: 'work', shift: 'work', duty: 'work', approve: 'work', list: 'work', cal: 'plan', checks: 'plan', map: 'plan', booking: 'plan', parts: 'stock', vendors: 'stock', vscore: 'stock', contracts: 'stock', machine: 'master', forms: 'master', crew: 'master', guides: 'master', docs: 'master', admin: 'master', report: 'report', repeat: 'report', budget: 'report' };
-const itKey = it => it[4] === 'ck:forms' ? 'forms' : it[0] === 'shift' && D.hasDuty ? 'duty' : it[0];
+const CAT_OF = { dash: 'over', home: 'work', new: 'work', shift: 'work', duty: 'work', approve: 'work', list: 'work', cal: 'plan', checks: 'plan', map: 'plan', booking: 'plan', parts: 'stock', vendors: 'stock', vscore: 'stock', contracts: 'stock', machine: 'master', crew: 'master', guides: 'master', docs: 'master', admin: 'master', report: 'report', repeat: 'report', budget: 'report' };
+// หัวข้อเมนูที่รวมหลายหน้า: [view, ชื่อแท็บ, มีให้ใช้ไหม, ตัวเลข] · หน้าแรกที่ใช้ได้เป็นตัวแทนในเมนู
+const GROUPS = () => ({
+  duty: [['duty', 'ตารางกะ', D.hasDuty], ['shift', 'ส่งต่อกะ', D.hasOps, shiftNew().length]],
+  checks: [['checks', 'ตรวจเครื่อง', D.hasChecklist, isFD() ? ckNgToday() : 0], ['map', 'แผนผัง', D.hasMap]],
+  vendors: [['vendors', 'Vendor', D.hasParts], ['vscore', 'ประเมินผู้ซ่อม', D.hasOps, reviewMine().length], ['contracts', 'ประกัน / สัญญา', D.hasOps, canPlan() ? contractSoon().length : 0]],
+  guides: [['guides', 'คู่มือแก้เอง', D.hasGuides, canGuide() ? (D.guides || []).filter(g => g.status === 'draft').length : 0], ['docs', 'คลังเอกสาร', true]],
+  report: [['report', 'สรุป', true], ['repeat', 'เครื่องเสียซ้ำ', true, repeatList().length], ['budget', 'งบประมาณ', D.hasOps]]
+});
+const GRP_OF = { duty: 'duty', shift: 'duty', checks: 'checks', map: 'checks', vendors: 'vendors', vscore: 'vendors', contracts: 'vendors', guides: 'guides', docs: 'guides', report: 'report', repeat: 'report', budget: 'report' };
+const grpItem = (g, label, desc) => { const l = GROUPS()[g].filter(x => x[2]); return l.length ? [l[0][0], label, desc, l.reduce((a, x) => a + (x[3] || 0), 0), l[0][0] === 'checks' ? 'ck:today' : ''] : null; };
+// แท็บบนหัวหน้าเพจของหัวข้อที่รวมไว้ (หน้าตรวจเครื่องมีแท็บของตัวเองอยู่แล้ว: ใส่แผนผังไว้ในแถวเดียวกัน)
+function grpTabs() {
+  const g = GRP_OF[S.view]; if (!g || isOp()) return '';
+  const l = GROUPS()[g].filter(x => x[2]); if (l.length < 2 || S.view === 'checks') return '';
+  const bt = (v, t, n, tab) => `<button role="tab" data-nav="${v}"${tab ? ` data-navtab="ck:${tab}"` : ''} class="${S.view === v ? 'on' : ''}" aria-selected="${S.view === v}">${t}${n ? ` <span class="tn">${n}</span>` : ''}</button>`;
+  return `<div class="tabs grp-tabs" role="tablist">${S.view === 'map' ? bt('checks', 'วันนี้', ckLeftToday().length, 'today') + bt('map', 'แผนผัง') + bt('checks', 'สรุป', 0, 'sum') + bt('checks', 'ประวัติ 60 วัน', 0, 'hist') + bt('checks', 'แบบฟอร์ม', (D.ckTpl || []).length, 'forms') : l.map(([v, t, , n]) => bt(v, t, n)).join('')}</div>`;
+}
+const itKey = it => isOp() ? it[0] : GRP_OF[it[0]] || it[0];
 const itIcon = it => IC[it[0] === 'home' && isOp() ? 'house' : itKey(it)] || '';
 // เมนูหลัก 5 หมวด (แถบบนคอม · แถบล่างมือถือ) · item: [view, ชื่อ, คำอธิบาย, ตัวเลข, แท็บ 'group:key']
 const isAppr = q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email);
@@ -509,29 +526,28 @@ function cats() {
   const ck = D.hasChecklist;
   return [
     ['over', 'ภาพรวม', [['dash', 'ภาพรวม', 'สถานะเครื่อง · งานซ่อม · PM / CAL']]],
-    ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, D.hasDuty ? [shiftNew().length ? 'shift' : 'duty', 'งานกะ', 'ตารางกะ · ส่งต่อกะ', shiftNew().length] : D.hasOps ? ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length] : null, ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
-    ['plan', 'แผนบำรุงรักษา', [['cal', 'แผน PM / CAL', 'ปฏิทิน · พิมพ์ Tag · แผนรายปี', myReminders().length], ck ? ['checks', 'ตรวจเครื่องประจำวัน', 'Checklist ก่อนใช้งาน', isFD() ? ckNgToday() : 0, 'ck:today'] : null, D.hasMap ? ['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจวันนี้'] : null, D.hasOps ? ['booking', 'จองเครื่อง', 'คิวใช้เครื่อง'] : null]],
-    ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], D.hasParts ? ['vendors', 'Vendor', 'ผู้ขาย · ผู้รับเหมา'] : null, D.hasOps ? ['vscore', 'ประเมินผู้ซ่อม', 'คะแนน · ตรงเวลา · เสียซ้ำ', reviewMine().length] : null, D.hasOps ? ['contracts', 'ประกัน / สัญญา', 'วันหมดอายุ · ครอบคลุมอะไร', canPlan() ? contractSoon().length : 0] : null]],
-    ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, D.hasCrew ? ['crew', 'ทักษะทีมงาน', 'Skill Matrix · ใครใช้เครื่องไหนได้'] : null, D.hasGuides ? ['guides', 'คู่มือแก้เอง', 'อาการ · วิธีแก้เบื้องต้น', canGuide() ? D.guides.filter(g => g.status === 'draft').length : 0] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
-    ['report', 'รายงาน', [['report', 'รายงานและสรุป', 'MTTR · Downtime · ค่าซ่อม · Export'], ['repeat', 'เครื่องเสียซ้ำ', 'เสียบ่อย · MTBF', repeatList().length], D.hasOps ? ['budget', 'งบประมาณ', 'PM · CAL · ซ่อม รายปี'] : null]]
+    ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, D.hasDuty ? grpItem('duty', 'งานกะ', 'ตารางกะ · ส่งต่อกะ').map((x, i) => i === 0 && shiftNew().length ? 'shift' : x) : grpItem('duty', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้'), ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
+    ['plan', 'แผนบำรุงรักษา', [['cal', 'แผน PM / CAL', 'ปฏิทิน · พิมพ์ Tag · แผนรายปี', myReminders().length], grpItem('checks', ck ? 'ตรวจเครื่องประจำวัน' : 'แผนผังเครื่อง', 'Checklist ก่อนใช้งาน · แผนผัง · แบบฟอร์ม'), D.hasOps ? ['booking', 'จองเครื่อง', 'คิวใช้เครื่อง'] : null]],
+    ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], grpItem('vendors', 'ผู้ขายและสัญญา', 'Vendor · ประเมินผู้ซ่อม · ประกัน / สัญญา')]],
+    ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], D.hasCrew ? ['crew', 'ทักษะทีมงาน', 'Skill Matrix · ใครใช้เครื่องไหนได้'] : null, grpItem('guides', D.hasGuides ? 'คู่มือและเอกสาร' : 'คลังเอกสาร', 'คู่มือแก้เอง · WI · Certificate · เอกสารแนบ'), isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
+    ['report', 'รายงาน', [grpItem('report', 'รายงาน', 'MTTR · Downtime · เครื่องเสียซ้ำ · งบประมาณ')]]
   ].map(([k, l, it]) => [k, l, it.filter(Boolean)]);
 }
-const itemOn = it => (S.view === it[0] || (D.hasDuty && ['shift', 'duty'].includes(S.view) && itKey(it) === 'duty')) && (!it[4] || (k => (S.tab.ck || 'today') === k || (k === 'today' && S.tab.ck !== 'forms'))(it[4].split(':')[1]));
+const itemOn = it => S.view === it[0] || (!isOp() && !!GRP_OF[S.view] && GRP_OF[S.view] === itKey(it));
 // หมวดของหน้าปัจจุบัน (ใบงาน/Flow อยู่ใต้งานซ่อม · Dashboard เครื่องอยู่ใต้ข้อมูลหลัก)
 function curCat() {
-  const v = { detail: 'list', flow: 'list', scan: 'machine', ...(D.hasDuty ? { [S.view === 'duty' ? 'duty' : 'shift']: shiftNew().length ? 'shift' : 'duty' } : {}) }[S.view] || S.view;
-  const cs = cats();
-  return cs.find(c => c[2].some(it => it[0] === v && (!it[4] || itemOn(it)))) || cs.find(c => c[2].some(it => it[0] === v)) || cs[0];
+  const v = { detail: 'list', flow: 'list', scan: 'machine' }[S.view], cs = cats();
+  return cs.find(c => c[2].some(it => v ? it[0] === v : itemOn(it))) || cs[0];
 }
 // ใบเดียวกันอยู่ได้ทั้ง "งานของฉัน" และ "รออนุมัติ": นับครั้งเดียว
 const catBadge = c => c[2].reduce((a, it) => a + (it[3] || 0), 0) - (c[0] === 'work' ? myTasks().filter(isAppr).length : 0);
 // เมนูที่แต่ละบทบาทใช้บ่อย · ที่เหลืออยู่ใน "เมนูอื่นๆ" (ผู้ดูแลระบบเห็นครบ)
 const MENU_MAIN = {
-  member: ['home', 'new', 'shift', 'duty', 'list', 'cal', 'checks', 'booking', 'parts', 'machine', 'docs'],
-  foreman_shift: ['home', 'new', 'shift', 'duty', 'list', 'checks', 'map', 'booking', 'parts', 'machine', 'crew'],
-  foreman_day: ['dash', 'home', 'new', 'shift', 'duty', 'approve', 'list', 'cal', 'checks', 'parts', 'machine', 'crew', 'report'],
-  manager: ['dash', 'home', 'approve', 'list', 'cal', 'contracts', 'report', 'repeat', 'budget'],
-  admin: ['home', 'new', 'list', 'cal', 'parts', 'vendors', 'contracts', 'machine']
+  member: ['home', 'new', 'duty', 'list', 'cal', 'checks', 'booking', 'parts', 'machine', 'guides'],
+  foreman_shift: ['home', 'new', 'duty', 'list', 'checks', 'booking', 'parts', 'machine', 'crew'],
+  foreman_day: ['dash', 'home', 'new', 'duty', 'approve', 'list', 'cal', 'checks', 'parts', 'machine', 'crew', 'report'],
+  manager: ['dash', 'home', 'approve', 'list', 'cal', 'vendors', 'report'],
+  admin: ['home', 'new', 'list', 'cal', 'parts', 'vendors', 'machine']
 };
 const isMain = it => isAdmin() || !MENU_MAIN[role()] || MENU_MAIN[role()].includes(itKey(it));
 const menuSplit = cs => { const f = fn => cs.map(([k, l, it]) => [k, l, it.filter(fn)]).filter(c => c[2].length); return [f(isMain), f(it => !isMain(it))]; };
@@ -546,7 +562,7 @@ function moreWrap(b, html) {
 }
 const navAttr = it => `data-hue="${CAT_OF[itKey(it)] || 'over'}" data-nav="${it[0]}"${it[4] ? ` data-navtab="${it[4]}"` : ''}`;
 const CRUMBS = { crew: 'ทักษะทีมงาน', booking: 'จองเครื่อง', shift: 'ส่งต่อกะ', duty: 'ตารางกะ', vscore: 'ประเมินผู้ซ่อม', contracts: 'ประกัน / สัญญา', repeat: 'เครื่องเสียซ้ำ', budget: 'งบประมาณ', guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
-const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (['scan', 'vendors'].includes(S.view) && k === 'machine');
+const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (S.view === 'scan' && k === 'machine');
 function render() {
   if (!S.me) return renderLogin();
   if (isOp() && !['home', 'scan', 'map', 'new', 'detail', 'booking', 'shift', 'crew'].includes(S.view)) S.view = 'home';
@@ -578,7 +594,7 @@ function render() {
     <div class="content">
     <div class="crumbs desk-only">${back ? `<button class="btn ghost sm" data-nav="${backTo}">${IC.back}<span>กลับ</span></button>` : ''}<span>${cc[1]}</span><span aria-hidden="true">›</span><b>${page}</b>${back ? `<span class="sub">${sub}</span>` : ''}<span class="sp"></span><span class="sub">${esc(C.APP_NAME)}${window.APP_VERSION ? ' · v' + esc(window.APP_VERSION) : ''}</span></div>
     ${!back && cc[2].length > 1 ? `<nav class="subnav mob-only" aria-label="${cc[1]}">${cc[2].filter(it => isMain(it) || itemOn(it)).map(it => `<button ${navAttr(it)} class="chip ${itemOn(it) ? 'on' : ''}">${it[1]}${it[3] ? ` <span class="tn">${it[3]}</span>` : ''}</button>`).join('')}</nav>` : ''}
-    <main class="main" id="main">${VIEWS[S.view]()}</main>
+    <main class="main" id="main">${grpTabs()}${VIEWS[S.view]()}</main>
     </div></div>
   </div>
   <nav class="bnav ${isOp() ? (D.hasMap ? 'op op4' : 'op') : ''}" aria-label="เมนูหลัก">
@@ -948,8 +964,8 @@ const VIEWS = {
   guides() { return guidePage(); },
   booking() { return bookingPage(); },
   crew() { return crewPage(); },
-  shift() { return shiftTabs() + shiftPage(); },
-  duty() { return shiftTabs() + dutyPage(); },
+  shift() { return shiftPage(); },
+  duty() { return dutyPage(); },
   vscore() { return vscorePage(); },
   contracts() { return contractPage(); },
   repeat() { return repeatPage(); },
@@ -973,7 +989,7 @@ const VIEWS = {
     if (!D.hasParts) return '<div class="empty">ยังไม่ได้เปิดใช้ทะเบียน Vendor · ผู้ดูแลระบบ รัน supabase/install.sql</div>';
     let rows = D.vendors.slice();
     if (S.vq) { const k = S.vq.toLowerCase(); rows = rows.filter(v => [v.name, v.work_type, v.contact_person, v.phone, v.email, ...(v.machines || [])].join(' ').toLowerCase().includes(k)); }
-    return `<div class="h-row"><button class="btn ghost" data-nav="machine">← เครื่องจักร</button><h1>Vendor</h1><span class="sub">${D.vendors.length} ราย · 1 ราย ผูกได้หลายเครื่อง กดชื่อเพื่อแก้ไข</span>${canCreate() ? '<button class="btn" id="vAdd">+ เพิ่ม Vendor</button>' : ''}</div>
+    return `<div class="h-row"><h1>Vendor</h1><span class="sub">${D.vendors.length} ราย · 1 ราย ผูกได้หลายเครื่อง กดชื่อเพื่อแก้ไข</span>${canCreate() ? '<button class="btn" id="vAdd">+ เพิ่ม Vendor</button>' : ''}</div>
     <div class="fbar"><span class="sub">นำเข้าหลายรายพร้อมกันได้จากชีท Vendors ในไฟล์ Excel (เมนู เครื่องจักร → นำเข้าจาก Excel)</span><div class="sp"></div><label class="sr" for="vq">ค้นหา Vendor</label><input id="vq" class="search" placeholder="ค้นหา ชื่อ / เครื่อง / เบอร์" value="${esc(S.vq || '')}"></div>
     ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Vendor</th><th>ประเภทงาน</th><th>ผู้ติดต่อ</th><th>ติดต่อ</th><th>ใช้กับเครื่อง</th></tr></thead><tbody>${rows.map(v => `<tr class="${v.active === false ? 'off' : ''}"><td><a href="#" class="folio" data-vedit="${esc(v.name)}">${esc(v.name)}</a></td><td>${esc(v.work_type || '-')}</td><td>${esc(v.contact_person || '-')}</td>
       <td>${v.phone ? String(v.phone).split(/[,/]/).map(p => `<a href="${esc(telHref(p.trim()))}">${esc(p.trim())}</a>`).join('<br>') : ''}${v.email ? `${v.phone ? '<br>' : ''}<a href="mailto:${esc(v.email)}">${esc(v.email)}</a>` : ''}${!v.phone && !v.email ? '-' : ''}</td>
@@ -1192,11 +1208,12 @@ const VIEWS = {
 const moreMenu = items => { const it = items.filter(Boolean); return it.length ? `<div class="tools ${it.length > 2 ? 'tools-row' : ''}" role="group" aria-label="คำสั่งของหน้านี้">${it.join('')}</div>` : ''; };
 // แท็บ: list = [[key, label, html, count?]] · จำแท็บที่เลือกไว้ต่อกลุ่ม
 S.tab = S.tab || {};
+// รายการ: [key, ชื่อ, html, ตัวเลข, view] · มี view = แท็บที่พาไปอีกหน้า
 function tabs(group, list) {
   const L = list.filter(Boolean); if (!L.length) return '';
   const cur = L.some(x => x[0] === S.tab[group]) ? S.tab[group] : L[0][0];
-  return `<div class="tabs" role="tablist" data-tabs="${group}">${L.map(([k, l, , n]) => `<button role="tab" class="${k === cur ? 'on' : ''}" aria-selected="${k === cur}" data-tabbtn="${group}:${k}">${l}${n != null ? ` <span class="tn">${n}</span>` : ''}</button>`).join('')}</div>
-    ${L.map(([k, , h]) => `<div class="tpane ${k === cur ? 'on' : ''}" role="tabpanel" data-pane="${group}:${k}">${h}</div>`).join('')}`;
+  return `<div class="tabs" role="tablist" data-tabs="${group}">${L.map(([k, l, , n, nav]) => `<button role="tab" class="${k === cur ? 'on' : ''}" aria-selected="${k === cur}" ${nav ? `data-nav="${nav}"` : `data-tabbtn="${group}:${k}"`}>${l}${n != null ? ` <span class="tn">${n}</span>` : ''}</button>`).join('')}</div>
+    ${L.filter(x => !x[4]).map(([k, , h]) => `<div class="tpane ${k === cur ? 'on' : ''}" role="tabpanel" data-pane="${group}:${k}">${h}</div>`).join('')}`;
 }
 function bindTabs() {
   $$('[data-tabbtn]').forEach(b => b.onclick = () => {
@@ -2622,7 +2639,7 @@ function ckPage() {
   const hist = `<div class="fbar"><label><input type="checkbox" id="ckNg" ${S.ckNg ? 'checked' : ''}> แสดงเฉพาะที่มี NG</label></div>` + (runs.length ? `<div class="tbl-wrap"><table><thead><tr><th>วันที่</th><th>เครื่อง</th><th>ผล</th><th>ผู้ตรวจ</th><th></th></tr></thead><tbody>${runs.map(r => `<tr><td class="num">${dmy(r.run_date)} · ${hhmm(r.created_at)}</td><td><b class="mono">${esc(r.machine_no)}</b> ${esc(M(r.machine_no).machine_name || '')}</td><td>${r.ng_count ? `<span class="pill s-rej">NG ${r.ng_count} ข้อ</span>` : '<span class="pill s-confirm">ปกติ</span>'}</td><td>${esc(ckWho(r))}</td><td><button class="btn ghost sm" data-ckview="${r.id}">ดู</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">ยังไม่มีผลตรวจ</div>');
   const forms = `<div class="ck-tpls">${(D.ckTpl || []).map(t => { const n = D.machines.filter(m => m.checklist_template === t.id).length; return `<div class="card ck-tpl"><h3>${esc(t.name)}</h3><span class="sub">${t.items.length} ข้อ · ใช้กับ ${n} เครื่อง</span><ol>${t.items.slice(0, 4).map(i => `<li>${esc(i.t)}${i.k === 'num' ? ` <span class="sub">(${esc(i.u || 'ตัวเลข')})</span>` : ''}</li>`).join('')}${t.items.length > 4 ? `<li class="sub">… อีก ${t.items.length - 4} ข้อ</li>` : ''}</ol><button class="btn ghost sm" data-cktpl="${esc(t.id)}">${isAdmin() ? 'แก้ไข / เลือกเครื่อง' : 'ดูทั้งหมด'}</button></div>`; }).join('')}</div>${isAdmin() ? `<div class="btns" style="margin-top:12px"><button class="btn" data-cktpl="">+ แบบฟอร์มใหม่</button>${(D.ckTpl || []).length ? '<button class="btn ghost" data-ckfx="">Export แบบฟอร์มทั้งหมด (Excel)</button>' : ''}</div>` : ''}`;
   return `<div class="h-row"><h1>ตรวจเครื่องประจำวัน</h1><span class="sub">วันนี้ ${done} / ${ckNeedToday().length} เครื่อง</span>${moreMenu(['<button class="mi" data-ckx="0">Export ผลตรวจ เดือนนี้ (Excel)</button>', '<button class="mi" data-ckx="1">Export ผลตรวจ เดือนก่อน (Excel)</button>'])}</div>
-    ${tabs('ck', [['today', 'วันนี้', today, ckLeftToday().length], ['sum', 'สรุป', S.tab.ck === 'sum' ? ckSum() : ''], ['hist', 'ประวัติ 60 วัน', hist], ['forms', 'แบบฟอร์ม', forms, (D.ckTpl || []).length]])}`;
+    ${tabs('ck', [['today', 'วันนี้', today, ckLeftToday().length], D.hasMap ? ['map', 'แผนผัง', '', null, 'map'] : null, ['sum', 'สรุป', S.tab.ck === 'sum' ? ckSum() : ''], ['hist', 'ประวัติ 60 วัน', hist], ['forms', 'แบบฟอร์ม', forms, (D.ckTpl || []).length]])}`;
 }
 /* สรุปการตรวจ: วันนี้ · NG ที่ยังไม่แจ้งซ่อม · ตารางเครื่อง × วัน · ข้อที่ NG บ่อย · % ตรวจครบ */
 const ckTypeOn = m => !S.ckT || (m.machine_type || 'อื่นๆ') === S.ckT;
@@ -2982,10 +2999,6 @@ function dutyMonth() {
   return { m, days, tasks: D.dutyT.filter(t => t.active || D.duty.some(e => e.task_id === t.id && e.day.startsWith(m))), title: `${TMON[+m.slice(5) - 1]} ${m.slice(0, 4)}` };
 }
 // งานกะ = 2 แท็บในเมนูเดียว
-function shiftTabs() {
-  if (!D.hasDuty) return ''; const n = shiftNew().length;
-  return `<div class="tabs sh-tabs" role="tablist">${[['duty', 'ตารางกะ'], ['shift', 'ส่งต่อกะ', n]].map(([v, l, c]) => `<button role="tab" data-nav="${v}" class="${S.view === v ? 'on' : ''}" aria-selected="${S.view === v}">${l}${c ? ` <span class="tn">${c}</span>` : ''}</button>`).join('')}</div>`;
-}
 function dutyPage() {
   if (!D.hasDuty) return opsOff;
   const { m, days, tasks, title } = dutyMonth(), td = todayIso(), cur = td.slice(0, 7), my = dutyMe();

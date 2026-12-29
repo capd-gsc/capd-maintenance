@@ -43,7 +43,7 @@ ok(!!(await rpc('crew_shifts_save',{p:[{c:await cid('มานี'),s:'D'}]},fs1
 r=await Q('insert','crew',{name:'ลัด'},[],admin);ok(!!r.error,'no direct table writes');r=await Q('select','crew',null,[],'');ok(!r.data?.length,'names are not public');r=await Q('select','crew',null,[],OP);ok(r.data.length>2,'operator can read');
 const kt=(await one("select key from machine_check_keys where machine_no='T-01'")).key;r=await rpc('qr_check_form',{p_key:kt},'');ok(!JSON.stringify(r.data).includes('มานี'),'QR without login shows no names');
 // ---------- หน้าเว็บ ----------
-const go=async(p,v)=>{await p.evaluate(v=>document.querySelector(`.tnav [data-nav="${v}"]`).click(),v);await p.waitForTimeout(400)};
+const go=async(p,v)=>{await p.evaluate(v=>menuTo(v),v);await p.waitForTimeout(400)};
 const p=await page();p.setDefaultTimeout(5000);await login(p,fs1);await go(p,'crew');ok(await p.locator('.cw-tabs .on').getAttribute('data-cwt')==='sum','foreman lands on the summary');await p.click('[data-cwt="mx"]');await p.waitForTimeout(200);
 let t=await p.textContent('.mx');ok(t.includes(st.name)&&!t.includes('มานี')&&/กะ D/.test(t),'matrix opens on staff, grouped by shift');ok(await p.locator('[data-cws]').count()===5,'staff: 4 shifts');
 await p.click('[data-cwg="helper"]');ok(await p.locator('[data-cws]').count()===3&&(await p.textContent('.mx')).includes('มานี'),'helpers: 2 shifts');await p.click('[data-cwg="staff"]');
