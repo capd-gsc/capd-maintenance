@@ -1607,9 +1607,26 @@ function vendorBox(no) {
   return `<h3 style="margin-top:14px">Vendor และราคา <span class="pill ${rows.length >= 3 ? 's-confirm' : 's-wait'}">${rows.length} ราย${rows.length < 3 ? ' · แนะนำอย่างน้อย 3 ราย' : ''}</span></h3>
     ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Vendor</th><th class="num">เสนอราคา</th><th class="num">ได้งาน</th><th class="num">ราคาล่าสุด</th><th class="num">ส่งของเฉลี่ย</th></tr></thead><tbody>${rows.map(([v, o]) => `<tr><td>${esc(v)}${v === sup ? ' <span class="sub">(Machine Master)</span>' : ''}</td><td class="num">${o.n}</td><td class="num">${o.won}</td><td class="num">${o.last ? num2(o.last.amount) + `<br><span class="sub">${esc(o.last.id)}</span>` : '-'}</td><td class="num">${o.leads.length ? Math.round(o.leads.reduce((a, b) => a + b, 0) / o.leads.length) + ' วัน' : '-'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="sub">ยังไม่มีข้อมูล Vendor</div>'}`;
 }
+// ข้อมูลสำหรับคีย์ใน SAP / K2: คัดลอกทั้งหมดหรือทีละช่อง · หัวข้อไม่เกิน 40 ตัว (ช่อง Short text ของ SAP)
+const SAP_LEN = 40;
+function sapRows(q) {
+  const m = M(q.machine_no), one = v => String(v || '').replace(/\s+/g, ' ').trim();
+  return [['หัวข้อ', one(`${q.machine_no || ''} ${one(q.symptom)}`).slice(0, SAP_LEN).trim()], ['เลขเครื่อง', q.machine_no], ['ชื่อเครื่อง', m.machine_name], ['Serial Number', m.serial_number], ['สถานที่', m.location],
+    ['อาการ', q.symptom], ['แก้ไขเบื้องต้น', q.first_fix], ['ความเร่งด่วน', q.urgency], ['เครื่องหยุด', q.machine_down ? 'หยุดใช้งาน' + (q.down_since ? ' ตั้งแต่ ' + fdt(q.down_since) : '') : 'ยังใช้งานได้'],
+    ['ผู้แจ้ง', nm(q.reporter)], ['วันที่แจ้ง', fdt(q.created_at)], ['เลขใบงานในเว็บ', q.id]].map(([l, v]) => [l, one(v)]).filter(x => x[1] && x[1] !== '-');
+}
+const sapText = q => sapRows(q).map(([l, v]) => `${l}: ${v}`).join('\n');
+const sapCopy = q => `<div class="sapc"><button type="button" class="btn ghost" data-sapc="all">คัดลอกข้อมูลสำหรับ ${q.repair_unit === 'FM' ? 'K2' : 'SAP'}</button>
+    <details open><summary>คัดลอกทีละช่อง</summary>${sapRows(q).map(([l, v], i) => `<button type="button" class="sapc-r" data-sapc="${i}" aria-label="คัดลอก ${esc(l)}"><small>${esc(l)}</small><span>${esc(v)}</span><i>คัดลอก</i></button>`).join('')}</details></div>`;
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* เบราว์เซอร์เก่า / ไม่ให้สิทธิ์: ใช้วิธีเดิม */ }
+  const a = document.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.append(a); a.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+  a.parentNode.removeChild(a); return ok;
+}
 function sapLaterBox(q) {
   if (!isSap() || q.job_type !== 'normal' || q.external_ref || !['ext_repair', 'closed'].includes(q.status)) return '';
-  return box(`Admin: ใส่เลขที่ ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} ภายหลัง (ซ่อมด่วนนอกเวลา)`, `<div class="form"><div class="field"><label for="slRef">เลขที่ใบแจ้งงาน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} *</label><input id="slRef" class="inp"></div></div>
+  return box(`Admin: ใส่เลขที่ ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} ภายหลัง (ซ่อมด่วนนอกเวลา)`, `${sapCopy(q)}<div class="form"><div class="field"><label for="slRef">เลขที่ใบแจ้งงาน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} *</label><input id="slRef" class="inp"></div></div>
     <div class="btns" style="margin-top:12px"><button class="btn ok" data-act="admin_ref">บันทึกเลขที่</button></div>`);
 }
 // Foreman Day เปลี่ยนช่องทางซ่อมในใบเดิม: RMT <-> FM หรือส่งต่อ Vendor
@@ -1664,7 +1681,7 @@ function actions(q) {
         <div class="btns" style="margin-top:12px"><button class="btn" data-act="returned_go">บันทึก</button></div>`);
     case 'wait_admin':
       if (!isSap()) return waitNote() + rerouteBox(q);
-      return box(`Admin: แจ้งซ่อม ${esc(q.repair_unit)} ผ่าน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'}`, `<div class="form">
+      return box(`Admin: แจ้งซ่อม ${esc(q.repair_unit)} ผ่าน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'}`, `${sapCopy(q)}<div class="form">
         <div class="field"><label for="exRef">เลขที่ใบแจ้งงาน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} *</label><input id="exRef" class="inp"></div>
         <div class="field"><label for="exFiles">ภาพถ่าย / หลักฐานการแจ้ง</label><input id="exFiles" class="inp" type="file" multiple></div></div>
         <div class="btns" style="margin-top:12px"><button class="btn ok" data-act="admin_report">บันทึกการแจ้งซ่อม</button></div>`) + box('ส่งกลับ Foreman Day', `<p class="sub" style="margin-top:0">ใช้เมื่อแจ้งไม่ได้ หรือ Foreman Day เลือกหน่วยซ่อมผิด</p><div class="field"><label for="sbNote">เหตุผลที่ส่งกลับ *</label><input id="sbNote" class="inp"></div>
@@ -4439,6 +4456,12 @@ function bind() {
   $$('[data-filter]').forEach(b => b.onclick = () => { S.filter = b.dataset.filter; render(); });
   $$('[data-kind]').forEach(b => b.onclick = () => { S.docKind = b.dataset.kind; render(); });
   $$('[data-act]').forEach(b => b.onclick = () => act(b.dataset.act));
+  $$('[data-sapc]').forEach(b => b.onclick = async () => {
+    const q = D.requests.find(x => x.id === S.sel), k = b.dataset.sapc; if (!q) return;
+    const row = k === 'all' ? null : sapRows(q)[k];
+    if (!await copyText(row ? row[1] : sapText(q))) return toast('คัดลอกไม่ได้ · ลากคลุมข้อความแล้วกด Ctrl+C แทน');
+    $$('.sapc .done').forEach(x => x.classList.remove('done')); b.classList.add('done'); toast(row ? `คัดลอก ${row[0]} แล้ว` : 'คัดลอกข้อมูลแล้ว นำไปวางได้เลย');
+  });
   $$('[data-doc]').forEach(b => b.onclick = () => openDoc(b.dataset.doc));
   $$('[data-docdel]').forEach(b => b.onclick = () => delDoc(b.dataset.docdel, b));
   $$('[data-attdel]').forEach(b => b.onclick = e => { e.preventDefault(); removeAtt(b.dataset.attdel, b); });

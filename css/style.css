@@ -1393,3 +1393,8 @@ button.cf-t{cursor:pointer}
 .hm-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}.hm-r small{color:var(--muted);font-size:12.5px}.hm-p{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px;max-width:46%}
 @media(max-width:820px){.home-grid>.stack{display:contents}.hm-2{order:2}.hm-3{order:3}.hm-4{order:4}.hm-5{order:5}.hm-6{order:6}.hm-7{order:7}.hm-8{order:8}.hm-9{order:9}.hm-1{order:1}
 .shortcuts.hm-sc .sc{min-height:92px;padding:14px}.hm-sc .sc-main{grid-column:auto;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:12px}.hm-sc .sc-main .sc-t b{font-size:inherit}.hm-sc .sc-main .sc-t small{display:none}.hm-sc .sc:only-child,.hm-sc .sc-bad{grid-column:1/-1}}
+/* คัดลอกไป SAP / K2 */
+.sapc{margin:0 0 14px}.sapc>.btn{width:100%}.sapc details{margin-top:8px}.sapc summary{cursor:pointer;font-size:13px;color:var(--muted);padding:6px 0}
+.sapc-r{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;min-height:44px;padding:6px 8px;border-top:1px solid var(--line)}.sapc-r:hover{background:var(--panel-2)}.sapc-r:focus-visible{outline:2px solid var(--p);outline-offset:-2px;border-radius:6px}
+.sapc-r small{font-size:12.5px;color:var(--muted)}.sapc-r span{overflow-wrap:anywhere;user-select:text}.sapc-r i{font-style:normal;font-size:12.5px;font-weight:600;color:var(--p)}.sapc-r.done i{color:var(--ok)}.sapc-r.done i::before{content:"✓ "}
+@media(max-width:820px){.sapc-r{grid-template-columns:92px minmax(0,1fr) auto}}
