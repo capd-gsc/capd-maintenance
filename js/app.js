@@ -154,6 +154,60 @@ const M = no => D.machines.find(m => m.machine_no === no) || {};
 // Priority จาก Excel เดิม (Critical / High / Normal) → High / Medium / Low
 const mPrio = v => { const x = String(v || '').trim().toLowerCase(); return x === 'critical' ? 'High' : x === 'normal' || !x ? 'Low' : OPT.prio.find(p => p.toLowerCase() === x) || 'Low'; };
 // เลขเครื่องปัจจุบัน (รองรับเลขเดิมก่อนเปลี่ยน · สติกเกอร์ QR เก่า)
+/* ---------- ค้นหา: ไม่สนตัวเล็กใหญ่ ขีด เว้นวรรค ลำดับคำ และเลขศูนย์นำหน้า (td16 = TD-016) ---------- */
+const sqz = v => String(v ?? '').toLowerCase().normalize('NFC').replace(/[^a-z0-9\u0E00-\u0E7F]/g, '');
+const noZero = v => String(v ?? '').toLowerCase().replace(/(^|\D)0+(?=\d)/g, '$1');
+// คำไทย / อังกฤษที่ใช้เรียกเครื่องเดียวกัน (ตัดเว้นวรรคแล้ว)
+const SYN = [['แอร์', 'เครื่องปรับอากาศ', 'airconditioner'], ['ตู้อบ', 'เตาอบ', 'oven'], ['เครื่องชั่ง', 'ตาชั่ง', 'balance'], ['ปั๊ม', 'pump'], ['เครื่องผสม', 'mixer'], ['เครื่องฉีด', 'injection'], ['เครื่องอัดรีด', 'extruder'], ['ตู้เย็น', 'refrigerator', 'fridge'], ['ปั๊มลม', 'คอมเพรสเซอร์', 'compressor'], ['เตาเผา', 'furnace'], ['กล้อง', 'microscope'], ['แม่พิมพ์', 'mold', 'mould'], ['เครื่องบด', 'grinder', 'crusher'], ['ชิลเลอร์', 'chiller'], ['คอมพิวเตอร์', 'computer'], ['เครื่องวัดสี', 'colorimeter', 'spectrophotometer'], ['เครื่องอบแห้ง', 'dryer']];
+const words = q => String(q || '').split(/[\s,·/]+/).map(w => [sqz(w), sqz(noZero(w))]).filter(w => w[0]);
+const alts = w => [w, ...(w.length < 3 ? [] : SYN.filter(g => g.some(x => x.startsWith(w))).flat())];
+function seek(text, q) {
+  const ws = words(q); if (!ws.length) return true;
+  const a = sqz(text), z = sqz(noZero(text));
+  return ws.every(([w, w0]) => alts(w).some(x => a.includes(x)) || z.includes(w0));
+}
+// ลืมสลับภาษาแป้นพิมพ์ (เกษมณี): ลองแปลงกลับทั้งสองทาง
+const KB_EN = "1234567890-=qwertyuiop[]asdfghjkl;'zxcvbnm,./", KB_TH = 'ๅ/-ภถุึคตจขชๆไำพะัีรนยบลฟหกดเ้่าสวงผปแอิืทมใฝ';
+const swapKb = q => { const t = String(q).toLowerCase(), [f, g] = /[\u0E00-\u0E7F]/.test(t) ? [KB_TH, KB_EN] : [KB_EN, KB_TH]; return [...t].map(c => { const i = f.indexOf(c); return i < 0 ? c : g[i]; }).join(''); };
+// พิมพ์ผิด 1 ตัว (คำยาว 7 ตัวขึ้นไป 2 ตัว) · เทียบกับต้นคำ จึงใช้ได้ตั้งแต่ยังพิมพ์ไม่จบ
+function near(w, t) {
+  const max = w.length >= 7 ? 2 : w.length >= 4 ? 1 : 0; if (!max) return t.includes(w);
+  let row = Array.from({ length: t.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= w.length; i++) { const nx = [i]; for (let j = 1; j <= t.length; j++) nx[j] = Math.min(row[j] + 1, nx[j - 1] + 1, row[j - 1] + (w[i - 1] === t[j - 1] ? 0 : 1)); row = nx; }
+  return Math.min(...row) <= max;
+}
+const machText = m => [m.machine_no, ...(m.former_nos || []), m.machine_name, m.location, m.model, m.serial_number, m.machine_type].filter(Boolean).join(' ');
+// ค้นเครื่อง: ตรงก่อน → สลับแป้นพิมพ์ → ใกล้เคียง · เรียงเลขเครื่องที่ตรงขึ้นก่อน
+function findMach(q, list) {
+  const rank = k => m => { const no = [sqz(m.machine_no), sqz(noZero(m.machine_no))], w = [sqz(k), sqz(noZero(k))], nm0 = sqz(m.machine_name); return no.some((x, i) => x === w[i]) ? 0 : no.some((x, i) => x.startsWith(w[i])) ? 1 : no.some((x, i) => x.includes(w[i])) ? 2 : nm0.startsWith(w[0]) ? 3 : 4; };
+  const by = k => { const f = rank(k); return list.filter(m => seek(machText(m), k)).sort((a, b) => f(a) - f(b) || a.machine_no.localeCompare(b.machine_no, 'en', { numeric: true })); };
+  if (!words(q).length) return { rows: [], how: '' };
+  let rows = by(q); if (rows.length) return { rows, how: '' };
+  const k = swapKb(q); rows = by(k); if (words(k).length && rows.length) return { rows, how: `ค้นด้วย "${k}"` };
+  const ws = words(q); rows = list.filter(m => { const ts = words(machText(m)).map(x => x[0]); return ws.every(([w]) => ts.some(t => near(w, t))); });
+  return { rows, how: rows.length ? 'ไม่พบที่ตรงทุกตัว · ใกล้เคียงที่สุด' : '' };
+}
+// ช่องค้นหาเครื่องพร้อมรายการให้กดเลือก (ลูกศรขึ้นลง · Enter เลือก · Esc ปิด)
+function machSearch(inp, box, list, pick, only) {
+  const limit = 8;
+  let at = 0; const items = () => [...box.querySelectorAll('[data-mf]')], close = () => { box.hidden = true; inp.setAttribute('aria-expanded', 'false'); };
+  const mark = () => items().forEach((b, i) => { b.classList.toggle('on', i === at); b.setAttribute('aria-selected', i === at); if (i === at) { inp.setAttribute('aria-activedescendant', b.id); b.scrollIntoView({ block: 'nearest' }); } });
+  const choose = no => { close(); pick(no); };
+  const show = () => {
+    const q = inp.value.trim(); if (!q) return close();
+    const { rows, how } = findMach(q, list()); at = 0; inp.removeAttribute('aria-activedescendant');
+    box.innerHTML = (how ? `<p>${esc(how)}</p>` : '') + (rows.slice(0, limit).map((m, i) => `<button type="button" role="option" tabindex="-1" id="${box.id}-${i}" data-mf="${esc(m.machine_no)}"><b class="mono">${esc(m.machine_no)}</b><span>${esc(m.machine_name || '')}<small>${esc([m.location, m.model].filter(x => x && x !== '-').join(' · '))}</small></span></button>`).join('') || '<p>ไม่พบเครื่อง · ลองพิมพ์แค่บางส่วน เช่น เลขท้าย หรือชื่อเครื่อง</p>') + (rows.length > limit ? `<p>พบ ${rows.length} เครื่อง · พิมพ์เพิ่มเพื่อให้แคบลง</p>` : '');
+    box.hidden = false; inp.setAttribute('aria-expanded', 'true'); if (rows.length) mark(); if (only && !how && rows.length === 1) only(rows[0].machine_no);
+    items().forEach(b => { b.onmousedown = e => e.preventDefault(); b.onclick = () => choose(b.dataset.mf); });
+  };
+  inp.oninput = show; inp.onfocus = () => { if (inp.value.trim()) show(); }; inp.onblur = close;
+  inp.onkeydown = e => {
+    const l = items(); if (e.key === 'Escape') return close();
+    if (e.key === 'Enter') { e.preventDefault(); if (box.hidden) show(); else if (l[at]) choose(l[at].dataset.mf); return; }
+    if (box.hidden || !l.length || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : l.length - 1)) % l.length; mark();
+  };
+}
 const resolveNo = no => { if (!no) return null; if (D.machines.some(m => m.machine_no === no)) return no; const m = D.machines.find(x => (x.former_nos || []).includes(no)); return m ? m.machine_no : null; };
 const hasShort = () => D.profiles.some(p => 'short_name' in p);
 // ชื่อย่อ (เช่น MM, OH, Nutt) → อีเมล · ใช้จับคู่ตอนนำเข้าแผนเดิม แต่หน้าเว็บแสดงชื่อจริงเสมอ
@@ -366,8 +420,7 @@ function calMatch(x) {
   if (S.calKind && x.kind !== S.calKind) return false;
   if (S.calWho && (x.m.responsibility || '') !== (S.calWho === '-' ? '' : S.calWho)) return false;
   if (!S.calQ) return true;
-  const k = S.calQ.toLowerCase();
-  return [x.m.machine_no, x.m.machine_name, x.m.location, x.kind, x.m.responsibility, nm(x.m.responsibility), ...(x.m.former_nos || [])].join(' ').toLowerCase().includes(k);
+  return seek([x.m.machine_no, x.m.machine_name, x.m.location, x.kind, x.m.responsibility, nm(x.m.responsibility), ...(x.m.former_nos || [])].join(' '), S.calQ);
 }
 const CAL_ST = [['all', 'ทั้งหมด', () => true], ['late', 'เกินกำหนด', x => x.days < 0], ['d30', 'ครบใน 30 วัน', x => x.days >= 0 && x.days <= 30], ['d90', 'ครบใน 90 วัน', x => x.days >= 0 && x.days <= 90]];
 function calFilterBar(all, withSt) {
@@ -577,8 +630,7 @@ function render() {
     <header class="topb">
       <div class="brand desk-only">${LOGO}<span>CAPD <b>Maintenance</b></span></div>
       <div class="tb-title">${back ? `<button class="iconbtn ghosty" data-nav="${backTo}" aria-label="กลับ">${IC.back}</button>` : `<span>${avatar(S.me.email)}</span>`}<div><b>${CRUMBS[S.view]}</b><small>${sub}</small></div></div>
-      <label class="tb-search desk-only"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="sr">ค้นหาเครื่องจักร</span><input id="tbSearch" list="tbMlist" placeholder="ค้นหาเลขเครื่อง / ชื่อเครื่อง" autocomplete="off"></label>
-      <datalist id="tbMlist">${D.machines.map(m => `<option value="${esc(m.machine_no)}">${esc(m.machine_name || '')}</option>`).join('')}</datalist>
+      <label class="tb-search desk-only"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="sr">ค้นหาเครื่องจักร</span><input id="tbSearch" placeholder="ค้นหาเลขเครื่อง / ชื่อเครื่อง" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="tbMf"><span class="mf-l" id="tbMf" role="listbox" hidden></span></label>
       <div class="sp"></div>
       ${TRIAL_USER ? '<span class="demo-flag" title="เข้าด้วยอีเมลอย่างเดียว ยังไม่ใช่ Login จริง">โหมดทดลอง</span>' : ''}
       ${canReport() && !isOp() ? `<button class="btn tb-cta desk-only" data-nav="new">${IC.new}<span>แจ้งซ่อม</span></button>` : ''}
@@ -799,7 +851,7 @@ const VIEWS = {
   list() {
     let rows = D.requests.slice();
     if (S.filter === 'open') rows = rows.filter(q => OPEN(q.status)); else if (S.filter === 'hold') rows = rows.filter(q => OPEN(q.status) && q.hold_reason); else if (S.filter === 'down') rows = rows.filter(q => OPEN(q.status) && q.machine_down); else if (S.filter !== 'all') rows = rows.filter(q => q.status === S.filter);
-    if (S.q) { const k = S.q.toLowerCase(); rows = rows.filter(q => [q.id, q.machine_no, M(q.machine_no).machine_name, q.symptom, q.reporter, q.assignee, q.external_ref, q.memo_no, q.po_no, jobType(q)].join(' ').toLowerCase().includes(k)); }
+    if (S.q) { rows = rows.filter(q => seek([q.id, q.machine_no, M(q.machine_no).machine_name, q.symptom, q.reporter, q.assignee, q.external_ref, q.memo_no, q.po_no, jobType(q)].join(' '), S.q)); }
     const chips = [['open', 'ยังเปิด', D.requests.filter(q => OPEN(q.status)).length], ['all', 'ทั้งหมด', D.requests.length], ['down', 'เครื่องหยุด', D.requests.filter(q => OPEN(q.status) && q.machine_down).length], ['hold', 'พักงาน', D.requests.filter(q => OPEN(q.status) && q.hold_reason).length], ...STATUS_ORDER.map(s => [s, SL[s], D.requests.filter(q => q.status === s).length])].filter(x => x[2] || ['open', 'all'].includes(x[0]));
     if (S.listView === 'flow') return VIEWS.flow();
     return `<div class="h-row"><h1>ใบงานทั้งหมด</h1><span class="sub">${rows.length} รายการ</span>${listToggle()}${moreMenu(['<button class="mi" id="expReq">Export Excel</button>'])}</div>
@@ -827,7 +879,7 @@ const VIEWS = {
     ${S.rep ? `<div class="gd-warn">แจ้งจาก QR โดย ${esc(S.rep.reporter_name)} ${fd(S.rep.created_at)}${S.rep.photos.length ? ` · รูป ${S.rep.photos.length} รูปจะแนบกับใบงานให้` : ''}</div>` : ''}
     <form id="fNew" class="form">
       <div class="field full"><label for="nMachine">เครื่องจักร *</label>
-        <input id="nMachineQ" class="inp" type="search" placeholder="พิมพ์ค้นหา รหัส / ชื่อเครื่อง / Location" autocomplete="off" aria-label="ค้นหาเครื่องจักร" style="margin-bottom:6px">
+        <div class="mf"><input id="nMachineQ" class="inp" type="search" placeholder="พิมพ์บางส่วนก็ได้ เช่น 016, แอร์, carrier" autocomplete="off" aria-label="ค้นหาเครื่องจักร" role="combobox" aria-expanded="false" aria-controls="nMf"><div class="mf-l" id="nMf" role="listbox" hidden></div></div>
         <select id="nMachine" class="inp" required><option value="">— เลือกจากทะเบียนเครื่องจักร —</option>${ms.map(m => `<option value="${esc(m.machine_no)}" ${m.machine_no === S.prefill ? 'selected' : ''}>${esc(m.machine_no)} · ${esc(m.machine_name)} (${esc(m.location || '-')})</option>`).join('')}</select></div>
       <div class="full" id="mInfo"></div>
       <div class="full" id="nHints"></div>
@@ -913,7 +965,7 @@ const VIEWS = {
 
   machine() {
     let rows = D.machines;
-    if (S.mq) { const k = S.mq.toLowerCase(); rows = rows.filter(m => Object.values(m).join(' ').toLowerCase().includes(k)); }
+    if (S.mq) rows = rows.filter(m => seek(Object.values(m).join(' '), S.mq));
     return `<div class="h-row"><h1>Machine Master</h1><span class="sub">${D.machines.length} เครื่อง</span>${D.hasParts ? '<button class="btn ghost" data-nav="vendors">Vendor</button>' : ''}
       ${isAdmin() ? `<button class="btn" id="mAdd">+ เพิ่มเครื่อง</button><button class="btn ghost" id="qrAll">พิมพ์ QR ทั้งหมด</button><button class="btn ghost" id="mTplX">แบบฟอร์ม Excel กรอกข้อมูลเครื่อง</button><label class="btn ghost" for="mImport" style="cursor:pointer">นำเข้าจาก Excel</label><input id="mImport" type="file" accept=".xlsx,.xls" hidden>` : ''}</div>
     <div class="fbar"><span class="sub">${isAdmin() ? 'นำเข้าแบบฟอร์ม CAPD-Maintenance-Data-Template.xlsx หรือไฟล์แผนเดิม (ชีท LAB EQUIP.PLAN) · กดรหัสเครื่องเพื่อดู Dashboard' : 'แก้ไขได้เฉพาะผู้ดูแลระบบ'}</span><div class="sp"></div><label class="sr" for="mq">ค้นหาเครื่อง</label><input id="mq" class="search" placeholder="ค้นหาเครื่อง / Location" value="${esc(S.mq)}"></div>
@@ -939,7 +991,7 @@ const VIEWS = {
     if (!D.hasParts) return `<div class="h-row"><h1>คลังอะไหล่</h1></div><div class="empty">ยังไม่ได้เปิดคลังอะไหล่ · ผู้ดูแลระบบ รัน supabase/install.sql ใน Supabase</div>`;
     let rows = D.parts;
     if (S.pfilter === 'off') rows = rows.filter(x => x.active === false); else rows = rows.filter(x => x.active !== false);
-    const match = x => !S.pq || [x.part_no, x.name, x.spec, x.location, x.vendor, ...(x.machines || [])].join(' ').toLowerCase().includes(S.pq.toLowerCase());
+    const match = x => seek([x.part_no, x.name, x.spec, x.location, x.vendor, ...(x.machines || [])].join(' '), S.pq);
     rows = rows.filter(match);
     const value = D.parts.reduce((a, x) => a + Number(x.stock || 0) * Number(x.unit_price || 0), 0), low = lowParts();
     const openPR = D.requests.filter(q => q.job_type === 'purchase' && OPEN(q.status));
@@ -974,9 +1026,9 @@ const VIEWS = {
     const cur = D.docs.filter(d => !d.replaced_by), old = D.docs.filter(d => d.replaced_by), miss = noWi(), kinds = ['all', ...new Set(cur.map(d => d.kind))], isMiss = S.docKind === '#nowi';
     let rows = S.docKind === '#old' ? old : cur;
     if (S.docKind !== 'all' && S.docKind[0] !== '#') rows = rows.filter(d => d.kind === S.docKind);
-    if (S.docQ) { const k = S.docQ.toLowerCase(); rows = rows.filter(d => [d.title, d.doc_no, d.machine_no, d.tags, M(d.machine_no).machine_name].join(' ').toLowerCase().includes(k)); }
+    if (S.docQ) rows = rows.filter(d => seek([d.title, d.doc_no, d.machine_no, d.tags, M(d.machine_no).machine_name].join(' '), S.docQ));
     const canWrite = is('admin', 'foreman_day', 'manager');
-    const hist = S.docQ ? D.requests.filter(q => q.status === 'closed' && [q.machine_no, q.symptom, q.root_cause, q.fix_detail].join(' ').toLowerCase().includes(S.docQ.toLowerCase())) : [];
+    const hist = S.docQ ? D.requests.filter(q => q.status === 'closed' && seek([q.machine_no, q.symptom, q.root_cause, q.fix_detail].join(' '), S.docQ)) : [];
     return `<div class="h-row"><h1>คลังเอกสารและความรู้</h1><span class="sub">${cur.length} รายการ</span>${canWrite ? '<button class="btn" id="dAdd">+ เพิ่มเอกสาร</button>' : ''}</div>
     <div class="fbar">${kinds.map(k => `<button class="chip ${S.docKind === k ? 'on' : ''}" data-kind="${esc(k)}">${k === 'all' ? 'ทั้งหมด' : esc(k)}</button>`).join('')}${old.length ? `<button class="chip ${S.docKind === '#old' ? 'on' : ''}" data-kind="#old">ฉบับเก่า <span class="sub">${old.length}</span></button>` : ''}<button class="chip ${isMiss ? 'on' : ''}" data-kind="#nowi">เครื่องที่ยังไม่มี WI <span class="sub">${miss.length}</span></button><div class="sp"></div><label class="sr" for="dq">ค้นหาเอกสาร</label><input id="dq" class="search" placeholder="ค้นหา รหัสเครื่อง / อาการ" value="${esc(S.docQ)}"></div>
     ${isMiss ? noWiList(miss, canWrite) : rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>เอกสาร</th><th>ประเภท</th><th>เครื่องจักร</th><th>อัปเดต</th><th></th></tr></thead><tbody>
@@ -988,7 +1040,7 @@ const VIEWS = {
   vendors() {
     if (!D.hasParts) return '<div class="empty">ยังไม่ได้เปิดใช้ทะเบียน Vendor · ผู้ดูแลระบบ รัน supabase/install.sql</div>';
     let rows = D.vendors.slice();
-    if (S.vq) { const k = S.vq.toLowerCase(); rows = rows.filter(v => [v.name, v.work_type, v.contact_person, v.phone, v.email, ...(v.machines || [])].join(' ').toLowerCase().includes(k)); }
+    if (S.vq) rows = rows.filter(v => seek([v.name, v.work_type, v.contact_person, v.phone, v.email, ...(v.machines || [])].join(' '), S.vq));
     return `<div class="h-row"><h1>Vendor</h1><span class="sub">${D.vendors.length} ราย · 1 ราย ผูกได้หลายเครื่อง กดชื่อเพื่อแก้ไข</span>${canCreate() ? '<button class="btn" id="vAdd">+ เพิ่ม Vendor</button>' : ''}</div>
     <div class="fbar"><span class="sub">นำเข้าหลายรายพร้อมกันได้จากชีท Vendors ในไฟล์ Excel (เมนู เครื่องจักร → นำเข้าจาก Excel)</span><div class="sp"></div><label class="sr" for="vq">ค้นหา Vendor</label><input id="vq" class="search" placeholder="ค้นหา ชื่อ / เครื่อง / เบอร์" value="${esc(S.vq || '')}"></div>
     ${rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>Vendor</th><th>ประเภทงาน</th><th>ผู้ติดต่อ</th><th>ติดต่อ</th><th>ใช้กับเครื่อง</th></tr></thead><tbody>${rows.map(v => `<tr class="${v.active === false ? 'off' : ''}"><td><a href="#" class="folio" data-vedit="${esc(v.name)}">${esc(v.name)}</a></td><td>${esc(v.work_type || '-')}</td><td>${esc(v.contact_person || '-')}</td>
@@ -1955,7 +2007,7 @@ function bindPicker() {
   const boxes = () => [...$$('#modal .vp-item input')];
   const count = () => { $('#vpN').textContent = boxes().filter(b => b.checked).length; };
   boxes().forEach(b => b.onchange = count);
-  $('#vpQ').oninput = () => { const k = $('#vpQ').value.trim().toLowerCase(); $$('#modal .vp-item').forEach(l => { l.hidden = !!k && !l.dataset.vpi.includes(k); }); };
+  $('#vpQ').oninput = () => { const k = $('#vpQ').value.trim().toLowerCase(); $$('#modal .vp-item').forEach(l => { l.hidden = !seek(l.dataset.vpi, k); }); };
   $$('#modal [data-vpg]').forEach(c => c.onclick = () => { const set = D.machines.filter(m => m[c.dataset.vpg] === c.dataset.vpv).map(m => m.machine_no); const on = !boxes().filter(b => set.includes(b.value)).every(b => b.checked); boxes().forEach(b => { if (set.includes(b.value)) b.checked = on; }); count(); });
   $('#modal [data-vpclear]').onclick = () => { boxes().forEach(b => b.checked = false); count(); };
 }
@@ -2754,7 +2806,7 @@ function ckTplEdit(id) {
   draw(); cnt();
   $('#cktAdd').onclick = () => { sync(); items.push({ t: '', k: 'ok' }); draw(); [...$$('.ckt-t')].pop().focus(); };
   $('#cktMs').onchange = cnt;
-  $('#cktQ').oninput = e => { const k = e.target.value.trim().toLowerCase(); $$('#cktMs label').forEach(l => l.hidden = !!k && !l.dataset.q.includes(k)); };
+  $('#cktQ').oninput = e => { const k = e.target.value.trim().toLowerCase(); $$('#cktMs label').forEach(l => l.hidden = !seek(l.dataset.q, k)); };
   $('#cktSave').onclick = async () => {
     sync();
     const name = $('#cktName').value.trim(), its = items.filter(i => (i.t || '').trim()).map(i => Object.assign(i.k === 'num' ? { t: i.t.trim(), k: 'num', u: (i.u || '').trim(), min: i.min ?? null, max: i.max ?? null } : { t: i.t.trim(), k: 'ok' }, CKF[i.f] ? { f: i.f } : {}));
@@ -2843,7 +2895,7 @@ function guideView(id, no) {
 function guidePage() {
   if (!D.hasGuides) return '<div class="empty">ยังไม่ได้เปิดใช้ · ผู้ดูแลระบบรัน supabase/install.sql ใน Supabase</div>';
   const k = (S.guideQ || '').toLowerCase(), mine = g => canGuide() || (g.status === 'draft' && g.created_by === S.me.email);
-  const rows = D.guides.filter(g => !k || [g.title, guideScope(g), ...g.steps.map(s => s.t)].join(' ').toLowerCase().includes(k)).sort((a, b) => a.status.localeCompare(b.status) || a.title.localeCompare(b.title));
+  const rows = D.guides.filter(g => seek([g.title, guideScope(g), ...g.steps.map(s => s.t)].join(' '), k)).sort((a, b) => a.status.localeCompare(b.status) || a.title.localeCompare(b.title));
   const src = D.requests.filter(q => q.status === 'closed' && q.job_type === 'self_fix' && q.fix_detail && !/^ทำตามคู่มือ/.test(q.fix_detail) && !D.guides.some(g => g.source_request === q.id)).slice(0, 10);
   return `<div class="h-row"><h1>คู่มือแก้เอง</h1><span class="sp"></span><button class="btn" id="gdAdd">${canGuide() ? '+ เพิ่มคู่มือ' : '+ เสนอคู่มือ'}</button></div>
     <p class="sub">ผู้ใช้เห็นคู่มือเมื่อสแกน QR ที่เครื่อง และตอนแจ้งซ่อม · Foreman Day หรือผู้ดูแลระบบเป็นผู้เผยแพร่</p>
@@ -2868,7 +2920,7 @@ function guideForm(id, init) {
     <p class="cr-h">ขั้นตอน *</p><ol class="gd-es" id="gdSt">${g.steps.map(stepRow).join('')}</ol><button type="button" class="btn ghost sm" id="gdPlus">+ เพิ่มขั้นตอน</button>
     <div class="btns" style="margin-top:14px">${canGuide() ? `<button class="btn" data-gdsave="published">${g.status === 'published' ? 'บันทึก' : 'บันทึกและเผยแพร่'}</button><button class="btn ghost" data-gdsave="draft">${g.status === 'published' ? 'เลิกเผยแพร่ (เก็บเป็นร่าง)' : 'บันทึกร่าง'}</button>` : '<button class="btn" data-gdsave="draft">ส่งให้ Foreman Day ตรวจ</button>'}${id ? '<button class="btn ghost bad-t" id="gdDel">ลบ</button>' : ''}</div>`, 'wide');
   const st = $('#gdSt'), sc = () => { $('#gdTy').hidden = $('#gdS').value !== 't'; $('#gdMs').hidden = $('#gdS').value !== 'm'; }; sc(); $('#gdS').onchange = sc;
-  $('#gdMq').oninput = e => { const k = e.target.value.trim().toLowerCase(); $$('.gd-ms label').forEach(l => { l.hidden = !!k && !l.textContent.toLowerCase().includes(k) && !l.querySelector('input').checked; }); };
+  $('#gdMq').oninput = e => { const k = e.target.value.trim().toLowerCase(); $$('.gd-ms label').forEach(l => { l.hidden = !seek(l.textContent, k) && !l.querySelector('input').checked; }); };
   $('#gdPlus').onclick = () => { st.insertAdjacentHTML('beforeend', stepRow({})); st.lastElementChild.querySelector('textarea').focus(); };
   st.onclick = e => { const li = e.target.closest('.gd-e'); if (e.target.closest('[data-gdx]')) li.remove(); else if (e.target.closest('[data-gdup]') && li.previousElementSibling) st.insertBefore(li, li.previousElementSibling); };
   st.onchange = e => { if (e.target.type === 'file') e.target.closest('.gd-er').querySelector('.gd-fn').textContent = e.target.files[0]?.name || ''; };
@@ -3116,7 +3168,7 @@ const wideUi = () => innerWidth > 820, skCut = t => !!(S.cwCut || {})[t];
 const cwTab = () => S.cwT || (canCrew() || is('manager') ? 'sum' : wideUi() ? 'mx' : 'man');
 // คนและเครื่องตามตัวกรองที่เลือก (ใช้ร่วมกันทั้งตารางและไฟล์ Excel)
 function crewPick() {
-  const g = S.cwG ?? 'staff', sh = S.cwS || '', ty = S.cwY || '', k = (S.cwQ || '').trim().toLowerCase(), hit = t => !k || t.toLowerCase().includes(k), mt = m => hit(itTxt(m)), all = skByType(skItems(g).filter(m => !ty || typOf(m) === ty));
+  const g = S.cwG ?? 'staff', sh = S.cwS || '', ty = S.cwY || '', k = (S.cwQ || '').trim().toLowerCase(), hit = t => seek(t, k), mt = m => hit(itTxt(m)), all = skByType(skItems(g).filter(m => !ty || typOf(m) === ty));
   const cs = crewOn().filter(c => (!g || kindOf(c) === g) && (!sh || (sh === '-' ? !c.shift : c.shift === sh)));
   return { g, sh, ty, k, hit, mt, all, cs };
 }
@@ -3221,7 +3273,7 @@ function crewSetup() {
 }
 const skRow = (id, label, lv) => `<div class="sk"><span>${label}</span><select class="inp" data-sk="${esc(id)}" aria-label="ระดับ"><option value="">ยังไม่ประเมิน</option>${[1, 2, 3, 4].map(n => `<option value="${n}" ${n === lv ? 'selected' : ''}>${n} ${SKL[n][0]}</option>`).join('')}</select></div>`;
 const skRead = key => [...$$('#modal [data-sk]')].filter(s => s.value).map(s => ({ [key]: key === 'c' ? +s.dataset.sk : s.dataset.sk, l: s.value }));
-const skFind = () => { $('#skQ').oninput = e => { const k = e.target.value.trim().toLowerCase(); $$('#modal .sk').forEach(r => { r.hidden = !!k && !r.querySelector('span').textContent.toLowerCase().includes(k); }); }; };
+const skFind = () => { $('#skQ').oninput = e => { const k = e.target.value.trim().toLowerCase(); $$('#modal .sk').forEach(r => { r.hidden = !seek(r.querySelector('span').textContent, k); }); }; };
 const SKS = [null, 'มีผู้แนะนำ', 'ทำเองได้', 'รับมือเรื่องซับซ้อน', 'สอนคนอื่นได้'];
 const skLine = () => `<details class="sk-h sk-1"><summary>${[1, 2, 3, 4].map(n => `<span>${pie(n)} ${n} ${SKS[n]}</span>`).join('')}<u>ความหมายเต็ม</u></summary>${skLegend()}</details>`;
 const skHelp = open => `<details class="sk-h" ${open ? 'open' : ''}><summary>ความหมายของแต่ละระดับ</summary>${skLegend()}</details>`;
@@ -3572,7 +3624,7 @@ function bindMap() {
   $('#mapTodo') && ($('#mapTodo').onchange = e => { S.mapTodo = e.target.checked; render(); });
   $$('[data-pinpick]').forEach(b => b.onclick = () => { S.mapPick = b.dataset.pinpick || null; render(); });
   $$('[data-pinrm]').forEach(b => b.onclick = () => placePin(b.dataset.pinrm, null));
-  $('#mapQ') && ($('#mapQ').oninput = e => { const k = e.target.value.trim().toLowerCase(); $$('.map-list [data-q]').forEach(el => el.hidden = !!k && !el.dataset.q.includes(k)); });
+  $('#mapQ') && ($('#mapQ').oninput = e => { const k = e.target.value.trim().toLowerCase(); $$('.map-list [data-q]').forEach(el => el.hidden = !seek(el.dataset.q, k)); });
   $$('[data-pin]').forEach(b => b.onclick = e => {
     e.stopPropagation(); const no = b.dataset.pin;
     if (S.mapEdit && isAdmin()) { S.mapPick = S.mapPick === no ? null : no; return render(); }
@@ -4568,16 +4620,7 @@ function bind() {
   $('#uImport') && ($('#uImport').onchange = e => { const f = e.target.files[0]; if (f) importUsers(f); e.target.value = ''; });
   $('#logout') && ($('#logout').onclick = async () => { await logout(); S.view = 'home'; renderLogin(); });
   $('#themeBtn') && ($('#themeBtn').onclick = cycleTheme);
-  const tbs = $('#tbSearch');
-  if (tbs) tbs.onkeydown = tbs.onchange = e => {
-    if (e.type === 'keydown' && e.key !== 'Enter') return;
-    const v = tbs.value.trim(); if (!v) return;
-    const no = resolveNo(v) || (D.machines.find(m => m.machine_no.toLowerCase() === v.toLowerCase()) || {}).machine_no;
-    if (no) return openScan(no);
-    if (e.type !== 'keydown') return;
-    if (isOp()) return toast('ไม่พบเครื่อง ' + v);
-    S.mq = v; S.view = 'machine'; render(); window.scrollTo(0, 0);
-  };
+  const tbs = $('#tbSearch'); if (tbs) machSearch(tbs, $('#tbMf'), () => D.machines, openScan);
   $$('.side .side-more').forEach(d => d.ontoggle = () => { S.moreMenu = d.open; });
   $('#moreBtn') && ($('#moreBtn').onclick = moreSheet);
   $$('[data-scanqr]').forEach(b => b.onclick = openScanner);
@@ -4602,8 +4645,8 @@ function bind() {
   $$('[data-cktpl]').forEach(b => b.onclick = () => ckTplEdit(b.dataset.cktpl));
   $$('[data-ckx]').forEach(b => b.onclick = () => ckExport(Number(b.dataset.ckx)));
   $('#ckNg') && ($('#ckNg').onchange = e => { S.ckNg = e.target.checked; render(); });
-  const ckF = () => { const k = (S.ckq || '').trim().toLowerCase(); $$('#main [data-q]').forEach(el => el.hidden = !!k && !el.dataset.q.includes(k)); };
-  const uF = () => { const k = (S.uq || '').trim().toLowerCase(), rs = [...$$('#main [data-uq]')]; rs.forEach(el => el.hidden = !!k && !el.dataset.uq.includes(k)); $('#uqN').textContent = k ? `พบ ${rs.filter(el => !el.hidden).length} คน` : ''; };
+  const ckF = () => { const k = (S.ckq || '').trim().toLowerCase(); $$('#main [data-q]').forEach(el => el.hidden = !seek(el.dataset.q, k)); };
+  const uF = () => { const k = (S.uq || '').trim().toLowerCase(), rs = [...$$('#main [data-uq]')]; rs.forEach(el => el.hidden = !seek(el.dataset.uq, k)); $('#uqN').textContent = k ? `พบ ${rs.filter(el => !el.hidden).length} คน` : ''; };
   if ($('#uq')) { $('#uq').oninput = e => { e.stopPropagation(); S.uq = e.target.value; uF(); }; uF(); $('#uAdd').onclick = () => { $('#fPreset').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#psEmail').focus({ preventScroll: true }); }; }
   $('#ckq') && ($('#ckq').oninput = e => { S.ckq = e.target.value; ckF(); }); ckF();
   $('#pfForm') && ($('#pfForm').onclick = exportForm);
@@ -4630,9 +4673,7 @@ function bind() {
     if (S.rep?.machine_down) { $('#nDown').checked = true; $('#nDownBox').hidden = false; $('#nDownAt').value = localInput(S.rep.created_at); }
     if (S.prefillFirst) { $('#nFirst').value = S.prefillFirst; S.prefillFirst = null; }
     const mq = $('#nMachineQ');
-    if (mq) mq.oninput = () => { const k = mq.value.trim().toLowerCase(); let first = null, n = 0;
-      [...ms.options].forEach(o => { if (!o.value) return; const hit = !k || o.textContent.toLowerCase().includes(k); o.hidden = !hit; if (hit) { n++; first ||= o; } });
-      if (k && n === 1 && ms.value !== first.value) { ms.value = first.value; ms.onchange(); } };
+    if (mq) machSearch(mq, $('#nMf'), () => D.machines.filter(m => m.status !== 'Inactive'), no => { ms.value = no; ms.onchange(); mq.value = ''; }, no => { if (ms.value !== no) { ms.value = no; ms.onchange(); } });
     $('#nDown') && ($('#nDown').onchange = () => { $('#nDownBox').hidden = !$('#nDown').checked; const st = $('#sfStart'); if ($('#nDown').checked && st) st.value = $('#nDownAt').value; });
     $('#nDownAt') && ($('#nDownAt').onchange = () => { const st = $('#sfStart'); if (st) st.value = $('#nDownAt').value; });
     $$('input[name=nMode]').forEach(r => r.onchange = () => { const self = document.querySelector('input[name=nMode]:checked').value === 'self'; $('#selfBox').hidden = !self; $('#bSubmit').textContent = self ? 'บันทึกและปิดงาน' : 'ส่งให้ Foreman Day อนุมัติ'; });

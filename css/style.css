@@ -1398,3 +1398,9 @@ button.cf-t{cursor:pointer}
 .sapc-r{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;min-height:44px;padding:6px 8px;border-top:1px solid var(--line)}.sapc-r:hover{background:var(--panel-2)}.sapc-r:focus-visible{outline:2px solid var(--p);outline-offset:-2px;border-radius:6px}
 .sapc-r small{font-size:12.5px;color:var(--muted)}.sapc-r span{overflow-wrap:anywhere;user-select:text}.sapc-r i{font-style:normal;font-size:12.5px;font-weight:600;color:var(--p)}.sapc-r.done i{color:var(--ok)}.sapc-r.done i::before{content:"✓ "}
 @media(max-width:820px){.sapc-r{grid-template-columns:92px minmax(0,1fr) auto}}
+/* ช่องค้นหาเครื่องพร้อมรายการให้เลือก */
+.mf{position:relative;margin-bottom:6px}.mf>.inp{width:100%}.mf-l{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:60;max-height:min(420px,52vh);overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line-2);border-radius:12px;box-shadow:0 12px 32px rgba(10,16,28,.18);padding:4px}
+.mf-l[hidden]{display:none}.mf-l p{margin:0;padding:8px 10px;font-size:13px;color:var(--muted)}
+.mf-l button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:minmax(76px,auto) minmax(0,1fr);gap:12px;align-items:center;width:100%;min-height:48px;padding:6px 10px;border-radius:8px;font-size:14px}.mf-l button.on,.mf-l button:hover{background:var(--p-soft)}
+.mf-l button span{overflow-wrap:anywhere}.mf-l small{display:block;font-size:12.5px;color:var(--muted)}
+.tb-search{position:relative}.tb-search .mf-l{right:auto;width:420px;top:calc(100% + 8px)}

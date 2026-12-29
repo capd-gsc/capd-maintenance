@@ -19,7 +19,7 @@ const local=d=>{const x=new Date(d),z=n=>String(n).padStart(2,'0');return `${x.g
 // open a job: search the machine, mark it stopped 2 hours ago
 await as(U(5));await p.evaluate(()=>document.querySelector('.tnav [data-nav="new"]').click());await W(300);
 await p.fill('#nMachineQ','UTM');await W(200);ok(await p.inputValue('#nMachine')==='T-01','typing in machine search picks the only match');
-ok(await p.locator('#nMachine option:not([hidden])').count()===2,'search hides machines that do not match');
+ok((await p.locator('#nMf [data-mf]').evaluateAll(x=>x.map(e=>e.dataset.mf))).join()==='T-01','search hides machines that do not match');
 await p.check('#nDown');await W(100);ok(await p.isVisible('#nDownAt'),'machine-stop time appears when ticked');
 const twoH=Date.now()-2*3600e3;await p.fill('#nDownAt',local(twoH));
 await p.fill('#nSym','ค่าแรงดึงเพี้ยน เครื่องหยุด');await p.check('#nUrg1');await p.click('#bSubmit');await W(800);
