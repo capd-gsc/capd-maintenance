@@ -1675,7 +1675,7 @@ function sapRows(q) {
     ['ผู้แจ้ง', nm(q.reporter)], ['วันที่แจ้ง', fdt(q.created_at)], ['เลขใบงานในเว็บ', q.id]].map(([l, v]) => [l, one(v)]).filter(x => x[1] && x[1] !== '-');
 }
 const sapText = q => sapRows(q).map(([l, v]) => `${l}: ${v}`).join('\n');
-const sapCopy = q => `<div class="sapc"><button type="button" class="btn ghost" data-sapc="all">คัดลอกข้อมูลสำหรับ ${q.repair_unit === 'FM' ? 'K2' : 'SAP'}</button>
+const sapCopy = q => `<div class="sapc">${q.repair_unit === 'RMT' ? '<button type="button" class="btn" data-noti>แจ้งใน SAP</button> ' : ''}<button type="button" class="btn ghost" data-sapc="all">คัดลอกข้อมูลสำหรับ ${q.repair_unit === 'FM' ? 'K2' : 'SAP'}</button>
     <details open><summary>คัดลอกทีละช่อง</summary>${sapRows(q).map(([l, v], i) => `<button type="button" class="sapc-r" data-sapc="${i}" aria-label="คัดลอก ${esc(l)}"><small>${esc(l)}</small><span>${esc(v)}</span><i>คัดลอก</i></button>`).join('')}</details></div>`;
 /* ---------- รวมงานแจ้ง SAP / K2: ส่งหลายใบลง Excel · รับเลขที่ใบแจ้งกลับมาทีเดียว ---------- */
 // ลำดับคอลัมน์นี้ใช้กับชีทรับข้อมูลใน Excel (SAP Connect): เพิ่มคอลัมน์ใหม่ก่อน "เลขที่ใบแจ้ง" เท่านั้น และต้องแจ้งคนดูแลไฟล์
@@ -1687,6 +1687,12 @@ function sapLine(q) {
 }
 // วางใน Excel: ข้อความที่ขึ้นต้นด้วย = + - @ จะกลายเป็นสูตร จึงเว้นวรรคนำไว้
 const tsv = rows => rows.map(l => l.map(c => /^[=+\-@]/.test(c) ? ' ' + c : c).join('\t')).join('\r\n');
+// ปุ่ม "แจ้งใน SAP": แบบเดียวกับปุ่ม "หาใน SAP" ของเว็บคลัง · มาโคร sap/SapNotif.bas ใน Excel รับต่อด้วย Ctrl+Shift+M
+const notiClip = qs => `SAPNOTI_BATCH\tRMT\t${qs.length}\r\n` + tsv(qs.map(sapLine));
+async function notiSend(qs) {
+  const ok = await copyText(notiClip(qs));
+  toast(ok ? `คัดลอก ${qs.length === 1 ? qs[0].id : qs.length + ' ใบ'} แล้ว · ไปที่ Excel กด Ctrl+Shift+M` : 'คัดลอกไม่ได้ · ลองกดอีกครั้ง'); return ok;
+}
 const sapUnit = () => S.sapU === 'FM' ? 'FM' : 'RMT', sapSys = () => sapUnit() === 'FM' ? 'K2' : 'SAP';
 const sapNew = u => D.requests.filter(q => q.status === 'wait_admin' && q.job_type === 'normal' && (!u || q.repair_unit === u)).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
 // ส่งช่างไปก่อนแล้ว ยังไม่มีเลขที่ · ใบที่ปิดแล้วแก้ได้เฉพาะผู้ดูแลระบบ (60 วันล่าสุด)
@@ -1698,11 +1704,14 @@ function sapPage() {
   const u = sapUnit(), sys = sapSys(), a = sapNew(u), b = sapNoRef(u), c = sapSent(u), n = sapPick().length, inp = S.sapIn ||= {}, off = S.sapOff ||= {};
   const row = q => `<div class="sq-r" data-sq="${esc(q.id)}"><label class="sq-c"><input type="checkbox" data-sqc="${esc(q.id)}" ${off[q.id] ? '' : 'checked'} aria-label="เลือก ${esc(q.id)}"></label>
       <button type="button" class="sq-t" data-open="${esc(q.id)}"><b>${esc(q.machine_no || '-')} · ${esc(String(q.symptom || '').slice(0, 80))}</b><small>${esc(q.id)} · ${esc(nm(q.reporter))} · แจ้ง ${dmy(q.created_at)} <span class="u-${esc(q.urgency)}">${esc(q.urgency)}</span>${q.machine_down ? ' · เครื่องหยุด' : ''}</small></button>
+      ${u === 'RMT' ? `<button type="button" class="btn ghost sm sq-n" data-sqn="${esc(q.id)}" aria-label="แจ้งใน SAP ${esc(q.id)}">แจ้งใน SAP</button>` : ''}
       <input class="inp" data-sqi="${esc(q.id)}" value="${esc(inp[q.id] || '')}" placeholder="เลขที่ ${sys}" aria-label="เลขที่ ${sys} ของ ${esc(q.id)}" autocomplete="off"></div>`;
   const sec = (l, h) => l.length ? `<h3 class="sec">${h} (${l.length})</h3><div class="sq">${l.map(row).join('')}</div>` : '';
   return `<div class="h-row"><h1>แจ้ง SAP / K2</h1><div class="seg" role="group" aria-label="ระบบที่แจ้ง">${[['RMT', 'SAP · RMT'], ['FM', 'K2 · FM']].map(([k, l]) => `<button class="${u === k ? 'on' : ''}" aria-pressed="${u === k}" data-squ="${k}">${l} ${sapNew(k).length + sapNoRef(k).length}</button>`).join('')}</div></div>
-    ${a.length || b.length ? `<section class="box sq-go"><div class="btns"><button class="btn" id="sqCopy" ${n ? '' : 'disabled'}>คัดลอกลง Excel (<span class="sqN">${n}</span> ใบ)</button><button class="btn ghost" id="sqXls" ${n ? '' : 'disabled'}>ดาวน์โหลดไฟล์ Excel</button></div>
-      <p class="sub">คัดลอกแล้วไปที่ชีทรับข้อมูล ล้างของเดิม แล้ววางที่ช่อง A1 · ใบละ 1 แถว มีหัวตาราง</p></section>
+    ${a.length || b.length ? `<section class="box sq-go"><div class="btns">${u === 'RMT' ? `<button class="btn" id="sqNoti" ${n ? '' : 'disabled'}>แจ้งใน SAP ทั้งหมด (<span class="sqN">${n}</span> ใบ)</button>` : ''}
+      <button class="btn ${u === 'RMT' ? 'ghost' : ''}" id="sqCopy" ${n ? '' : 'disabled'}>คัดลอกไปวางใน Excel${u === 'RMT' ? '' : ` (<span class="sqN">${n}</span> ใบ)`}</button><button class="btn ghost" id="sqXls" ${n ? '' : 'disabled'}>ดาวน์โหลดไฟล์ Excel</button></div>
+      ${u === 'RMT' ? `<ol class="sq-how"><li>กด <b>แจ้งใน SAP</b> แล้วไปที่ไฟล์ Excel กด <b>Ctrl+Shift+M</b> รับรายการ</li><li>กด <b>Ctrl+Shift+N</b> กรอกทีละใบ ตรวจแล้วกด Save ใน SAP เอง แล้วกดซ้ำเพื่อไปใบถัดไป</li><li>กด <b>Ctrl+Shift+B</b> แล้วกลับมาหน้านี้ กด <b>Ctrl+V</b> เลขที่จะเข้าช่องให้</li></ol>
+      <p class="sub">ใช้ครั้งแรก: <a href="sap/SapNotif.bas" download="SapNotif.bas">ดาวน์โหลดมาโคร SapNotif.bas</a> ใส่ในไฟล์ Excel ที่ใช้กับ SAP · ส่วนกรอกใน SAP ยังรอสคริปต์ที่อัดจากคอมโรงงาน ตอนนี้ใช้ได้ในโหมดทดลอง</p>` : '<p class="sub">คัดลอกแล้วไปที่ชีทรับข้อมูล ล้างของเดิม แล้ววางที่ช่อง A1 · ใบละ 1 แถว มีหัวตาราง</p>'}</section>
     ${sec(a, 'รอแจ้ง ' + sys)}${sec(b, 'ส่งช่างไปแล้ว ยังไม่มีเลขที่')}
     <section class="box sq-back"><h3>ใส่เลขที่ใบแจ้ง</h3><label class="sub" for="sqPaste">พิมพ์ในช่องของแต่ละใบ หรือคัดลอกจาก Excel มาวางตรงนี้ (เลขใบงานในเว็บ กับ เลขที่ ${sys})</label>
       <textarea id="sqPaste" class="inp" rows="3" placeholder="MR-2026-0001	1000123"></textarea><p class="sub" id="sqMsg" role="status"></p>
@@ -1726,7 +1735,9 @@ function bindSap() {
   const inp = S.sapIn ||= {}, off = S.sapOff ||= {}, msg = t => { $('#sqMsg').textContent = t; };
   $$('[data-squ]').forEach(b => b.onclick = () => { S.sapU = b.dataset.squ; render(); });
   if (!$('#sqCopy')) return;
-  $$('[data-sqc]').forEach(c => c.onchange = () => { off[c.dataset.sqc] = !c.checked; const n = sapPick().length; $('.sqN').textContent = n; $('#sqCopy').disabled = $('#sqXls').disabled = !n; });
+  $$('[data-sqc]').forEach(c => c.onchange = () => { off[c.dataset.sqc] = !c.checked; const n = sapPick().length; $('.sqN').textContent = n; ['#sqNoti', '#sqCopy', '#sqXls'].forEach(k => $(k) && ($(k).disabled = !n)); });
+  $('#sqNoti') && ($('#sqNoti').onclick = () => notiSend(sapPick()));
+  $$('[data-sqn]').forEach(b => b.onclick = () => notiSend(D.requests.filter(q => q.id === b.dataset.sqn)));
   $$('[data-sqi]').forEach(e => e.oninput = () => { inp[e.dataset.sqi] = e.value; delete $('#sqSave').dataset.sure; $('#sqSave').textContent = 'บันทึกเลขที่'; });
   const rows = () => [SAP_COLS, ...sapPick().map(sapLine)];
   $('#sqCopy').onclick = async () => { const l = rows(); toast(await copyText(tsv(l)) ? `คัดลอก ${l.length - 1} ใบแล้ว ไปวางที่ช่อง A1 ได้เลย` : 'คัดลอกไม่ได้ · ใช้ปุ่มดาวน์โหลดไฟล์ Excel แทน'); };
@@ -1760,6 +1771,12 @@ function bindSap() {
     await loadAll(); render();
   };
 }
+// วางเลขที่จาก Excel ตรงไหนของหน้าก็ได้
+document.addEventListener('paste', e => {
+  const box = $('#sqPaste'), t = e.clipboardData?.getData('text/plain') || '';
+  if (S.view !== 'sap' || !box || $('#modal') || e.target.closest?.('textarea') || (e.target.closest?.('input') && !t.includes('\t'))) return;
+  e.preventDefault(); box.value = t; box.oninput({ target: box }); box.scrollIntoView({ block: 'center' });
+});
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* เบราว์เซอร์เก่า / ไม่ให้สิทธิ์: ใช้วิธีเดิม */ }
   const a = document.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.append(a); a.select();
@@ -4599,6 +4616,7 @@ function bind() {
   $$('[data-kind]').forEach(b => b.onclick = () => { S.docKind = b.dataset.kind; render(); });
   $$('[data-act]').forEach(b => b.onclick = () => act(b.dataset.act));
   bindSap();
+  $$('[data-noti]').forEach(b => b.onclick = () => { const q = D.requests.find(x => x.id === S.sel); if (q) notiSend([q]); });
   $$('[data-sapc]').forEach(b => b.onclick = async () => {
     const q = D.requests.find(x => x.id === S.sel), k = b.dataset.sapc; if (!q) return;
     const row = k === 'all' ? null : sapRows(q)[k];
