@@ -364,6 +364,11 @@ function confirmBad(id) {
   $('#cfGo').onclick = async () => { const n = $('#cfNote').value.trim(); if (!n) return toast('ใส่อาการที่ยังเหลือ'); $('#cfGo').disabled = true; if (!await sendConfirm(id, false, n, $('#cfDown').checked) && $('#cfGo')) $('#cfGo').disabled = false; };
 }
 // เครื่องที่ฉันเป็นผู้ดูแล (Responsibility) มีใบซ่อมค้าง ถึงแม้ยังไม่ใช่คิวของฉัน
+// ทางลัดของ Admin: หลายใบแจ้งทีเดียว (ผู้ดูแลระบบเห็นเมื่อยังไม่มีคนบทบาท Admin)
+function sapHome() {
+  const n = role() === 'admin' || (isAdmin() && !hasSapDesk()) ? sapNew().length + sapNoRef().length : 0;
+  return n ? `<button class="sq-home" data-nav="sap"><span><b>แจ้ง SAP / K2 ${n} ใบ</b><small>ส่งลง Excel และใส่เลขที่ใบแจ้งทีเดียว</small></span><i>เปิด</i></button>` : '';
+}
 const sentByMe = q => OPEN(q.status) && q.reporter === S.me.email && q.job_type !== 'pmcal';
 // ใบที่ฉันแจ้ง: อยู่ขั้นไหน รอใคร (ใบที่ถึงคิวฉันเองอยู่ใน "สิ่งที่ต้องทำตอนนี้" แล้ว)
 function reportedBox(t) {
@@ -554,13 +559,14 @@ async function enter(session) {
 const CAT_OF = { dash: 'over', home: 'work', new: 'work', shift: 'work', duty: 'work', approve: 'work', list: 'work', cal: 'plan', checks: 'plan', map: 'plan', booking: 'plan', parts: 'stock', vendors: 'stock', vscore: 'stock', contracts: 'stock', machine: 'master', crew: 'master', guides: 'master', docs: 'master', admin: 'master', report: 'report', repeat: 'report', budget: 'report' };
 // หัวข้อเมนูที่รวมหลายหน้า: [view, ชื่อแท็บ, มีให้ใช้ไหม, ตัวเลข] · หน้าแรกที่ใช้ได้เป็นตัวแทนในเมนู
 const GROUPS = () => ({
+  list: [['list', 'ทั้งหมด', true], ['sap', 'แจ้ง SAP / K2', isSap(), isSap() ? sapNew().length + sapNoRef().length : 0]],
   duty: [['duty', 'ตารางกะ', D.hasDuty], ['shift', 'ส่งต่อกะ', D.hasOps, shiftNew().length]],
   checks: [['checks', 'ตรวจเครื่อง', D.hasChecklist, isFD() ? ckNgToday() : 0], ['map', 'แผนผัง', D.hasMap]],
   vendors: [['vendors', 'Vendor', D.hasParts], ['vscore', 'ประเมินผู้ซ่อม', D.hasOps, reviewMine().length], ['contracts', 'ประกัน / สัญญา', D.hasOps, canPlan() ? contractSoon().length : 0]],
   guides: [['guides', 'คู่มือแก้เอง', D.hasGuides, canGuide() ? (D.guides || []).filter(g => g.status === 'draft').length : 0], ['docs', 'คลังเอกสาร', true]],
   report: [['report', 'สรุป', true], ['repeat', 'เครื่องเสียซ้ำ', true, repeatList().length], ['budget', 'งบประมาณ', D.hasOps]]
 });
-const GRP_OF = { duty: 'duty', shift: 'duty', checks: 'checks', map: 'checks', vendors: 'vendors', vscore: 'vendors', contracts: 'vendors', guides: 'guides', docs: 'guides', report: 'report', repeat: 'report', budget: 'report' };
+const GRP_OF = { list: 'list', sap: 'list', duty: 'duty', shift: 'duty', checks: 'checks', map: 'checks', vendors: 'vendors', vscore: 'vendors', contracts: 'vendors', guides: 'guides', docs: 'guides', report: 'report', repeat: 'report', budget: 'report' };
 const grpItem = (g, label, desc) => { const l = GROUPS()[g].filter(x => x[2]); return l.length ? [l[0][0], label, desc, l.reduce((a, x) => a + (x[3] || 0), 0), l[0][0] === 'checks' ? 'ck:today' : ''] : null; };
 // แท็บบนหัวหน้าเพจของหัวข้อที่รวมไว้ (หน้าตรวจเครื่องมีแท็บของตัวเองอยู่แล้ว: ใส่แผนผังไว้ในแถวเดียวกัน)
 function grpTabs() {
@@ -614,7 +620,7 @@ function moreWrap(b, html) {
   return its.length ? `<details class="side-more" ${S.moreMenu || its.some(itemOn) ? 'open' : ''}><summary>เมนูอื่นๆ <span class="sub">${its.length}</span>${n ? `<i class="badge">${n}</i>` : ''}</summary>${html}</details>` : '';
 }
 const navAttr = it => `data-hue="${CAT_OF[itKey(it)] || 'over'}" data-nav="${it[0]}"${it[4] ? ` data-navtab="${it[4]}"` : ''}`;
-const CRUMBS = { crew: 'ทักษะทีมงาน', booking: 'จองเครื่อง', shift: 'ส่งต่อกะ', duty: 'ตารางกะ', vscore: 'ประเมินผู้ซ่อม', contracts: 'ประกัน / สัญญา', repeat: 'เครื่องเสียซ้ำ', budget: 'งบประมาณ', guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
+const CRUMBS = { sap: 'แจ้ง SAP / K2', crew: 'ทักษะทีมงาน', booking: 'จองเครื่อง', shift: 'ส่งต่อกะ', duty: 'ตารางกะ', vscore: 'ประเมินผู้ซ่อม', contracts: 'ประกัน / สัญญา', repeat: 'เครื่องเสียซ้ำ', budget: 'งบประมาณ', guides: 'คู่มือแก้เอง', map: 'แผนผังเครื่อง', checks: 'ตรวจเครื่องประจำวัน', vendors: 'Vendor', flow: 'Flow งาน', parts: 'คลังอะไหล่', home: 'หน้าหลัก', dash: 'ภาพรวม', new: 'แจ้งซ่อม / เปิดใบงาน', list: 'ใบงานทั้งหมด', approve: 'รออนุมัติ', machine: 'เครื่องจักร', cal: 'แผน PM / CAL', docs: 'คลังเอกสาร', report: 'รายงาน', admin: 'ผู้ใช้และสิทธิ์', detail: 'รายละเอียดใบงาน', scan: 'Dashboard เครื่องจักร' };
 const navOn = k => S.view === k || (['detail', 'flow'].includes(S.view) && k === 'list') || (S.view === 'scan' && k === 'machine');
 function render() {
   if (!S.me) return renderLogin();
@@ -838,7 +844,7 @@ const VIEWS = {
     const at = (n, h) => h ? `<div class="hm hm-${n}">${h}</div>` : '';
     return `<div class="hello"><h1>สวัสดี, ${esc(String(S.me.full_name || S.me.email).split(' ')[0])}</h1><span class="sub">${esc(roleText(S.me))}${t.length ? ` · มี ${t.length} งานรอคุณ` : ' · ไม่มีงานค้าง'}${late ? ` · <b class="u-Critical">เกินกำหนด ${late}</b>` : ''}</span></div>
     <div class="shortcuts hm-sc">${sc(IC.qr, 'สแกน QR', 'แจ้งซ่อม · ตรวจ · ดูเครื่อง', 'data-scanqr', 0, 'sc-main')}${canCreate() ? sc(IC.new, 'แจ้งซ่อม', 'เปิดใบงานใหม่', 'data-nav="new"', 0) : ''}${ckNg ? sc(IC.warn, 'NG รอแจ้งซ่อม', 'ผลตรวจก่อนใช้งานวันนี้', 'data-nav="checks"', ckNg, 'sc-bad') : ''}</div>
-    ${confirmHome()}${canCrew() ? repBox() : ''}
+    ${confirmHome()}${canCrew() ? repBox() : ''}${sapHome()}
     <div class="home-grid">
       <div class="stack">
         <section class="hm hm-1" id="homeTasks">${tabs('home', [['mine', 'สิ่งที่ต้องทำตอนนี้', taskCards(t, 'ไม่มีงานค้างสำหรับคุณ', true), t.length], appr])}</section>
@@ -1013,6 +1019,7 @@ const VIEWS = {
 
   checks() { return ckPage(); },
   map() { return mapPage(); },
+  sap() { return sapPage(); },
   guides() { return guidePage(); },
   booking() { return bookingPage(); },
   crew() { return crewPage(); },
@@ -1670,6 +1677,89 @@ function sapRows(q) {
 const sapText = q => sapRows(q).map(([l, v]) => `${l}: ${v}`).join('\n');
 const sapCopy = q => `<div class="sapc"><button type="button" class="btn ghost" data-sapc="all">คัดลอกข้อมูลสำหรับ ${q.repair_unit === 'FM' ? 'K2' : 'SAP'}</button>
     <details open><summary>คัดลอกทีละช่อง</summary>${sapRows(q).map(([l, v], i) => `<button type="button" class="sapc-r" data-sapc="${i}" aria-label="คัดลอก ${esc(l)}"><small>${esc(l)}</small><span>${esc(v)}</span><i>คัดลอก</i></button>`).join('')}</details></div>`;
+/* ---------- รวมงานแจ้ง SAP / K2: ส่งหลายใบลง Excel · รับเลขที่ใบแจ้งกลับมาทีเดียว ---------- */
+// ลำดับคอลัมน์นี้ใช้กับชีทรับข้อมูลใน Excel (SAP Connect): เพิ่มคอลัมน์ใหม่ก่อน "เลขที่ใบแจ้ง" เท่านั้น และต้องแจ้งคนดูแลไฟล์
+const SAP_COLS = ['เลขใบงานในเว็บ', 'หน่วยซ่อม', 'หัวข้อ', 'เลขเครื่อง', 'ชื่อเครื่อง', 'Serial Number', 'สถานที่', 'อาการ', 'แก้ไขเบื้องต้น', 'ความเร่งด่วน', 'เครื่องหยุด', 'วันที่หยุด', 'เวลาหยุด', 'ผู้แจ้ง', 'วันที่แจ้ง', 'เวลาแจ้ง', 'เลขที่ใบแจ้ง'];
+const sapD = v => { const d = new Date(v); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`; };
+function sapLine(q) {
+  const m = M(q.machine_no), one = v => String(v || '').replace(/\s+/g, ' ').trim(), dn = q.machine_down ? q.down_since || q.created_at : null;
+  return [q.id, q.repair_unit, one(`${q.machine_no || ''} ${one(q.symptom)}`).slice(0, SAP_LEN).trim(), q.machine_no, m.machine_name, m.serial_number, m.location === '-' ? '' : m.location, q.symptom, q.first_fix, q.urgency, dn ? 'X' : '', dn ? sapD(dn) : '', dn ? hhmm(dn) : '', nm(q.reporter), sapD(q.created_at), hhmm(q.created_at), q.external_ref].map(one);
+}
+// วางใน Excel: ข้อความที่ขึ้นต้นด้วย = + - @ จะกลายเป็นสูตร จึงเว้นวรรคนำไว้
+const tsv = rows => rows.map(l => l.map(c => /^[=+\-@]/.test(c) ? ' ' + c : c).join('\t')).join('\r\n');
+const sapUnit = () => S.sapU === 'FM' ? 'FM' : 'RMT', sapSys = () => sapUnit() === 'FM' ? 'K2' : 'SAP';
+const sapNew = u => D.requests.filter(q => q.status === 'wait_admin' && q.job_type === 'normal' && (!u || q.repair_unit === u)).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
+// ส่งช่างไปก่อนแล้ว ยังไม่มีเลขที่ · ใบที่ปิดแล้วแก้ได้เฉพาะผู้ดูแลระบบ (60 วันล่าสุด)
+const sapNoRef = u => D.requests.filter(q => q.job_type === 'normal' && !q.external_ref && (!u || q.repair_unit === u) && (q.status === 'ext_repair' || (isAdmin() && q.status === 'closed' && Date.now() - new Date(q.end_at || q.updated_at) < 60 * 864e5)));
+const sapSent = u => D.requests.filter(q => q.job_type === 'normal' && q.external_ref && q.repair_unit === u && q.status === 'ext_repair').sort((a, b) => a.created_at < b.created_at ? -1 : 1);
+const sapPick = () => { const off = S.sapOff ||= {}; return [...sapNew(sapUnit()), ...sapNoRef(sapUnit())].filter(q => !off[q.id]); };
+function sapPage() {
+  if (!isSap()) return '<div class="h-row"><h1>แจ้ง SAP / K2</h1></div><div class="empty">หน้านี้สำหรับ Admin ที่แจ้ง SAP / K2</div>';
+  const u = sapUnit(), sys = sapSys(), a = sapNew(u), b = sapNoRef(u), c = sapSent(u), n = sapPick().length, inp = S.sapIn ||= {}, off = S.sapOff ||= {};
+  const row = q => `<div class="sq-r" data-sq="${esc(q.id)}"><label class="sq-c"><input type="checkbox" data-sqc="${esc(q.id)}" ${off[q.id] ? '' : 'checked'} aria-label="เลือก ${esc(q.id)}"></label>
+      <button type="button" class="sq-t" data-open="${esc(q.id)}"><b>${esc(q.machine_no || '-')} · ${esc(String(q.symptom || '').slice(0, 80))}</b><small>${esc(q.id)} · ${esc(nm(q.reporter))} · แจ้ง ${dmy(q.created_at)} <span class="u-${esc(q.urgency)}">${esc(q.urgency)}</span>${q.machine_down ? ' · เครื่องหยุด' : ''}</small></button>
+      <input class="inp" data-sqi="${esc(q.id)}" value="${esc(inp[q.id] || '')}" placeholder="เลขที่ ${sys}" aria-label="เลขที่ ${sys} ของ ${esc(q.id)}" autocomplete="off"></div>`;
+  const sec = (l, h) => l.length ? `<h3 class="sec">${h} (${l.length})</h3><div class="sq">${l.map(row).join('')}</div>` : '';
+  return `<div class="h-row"><h1>แจ้ง SAP / K2</h1><div class="seg" role="group" aria-label="ระบบที่แจ้ง">${[['RMT', 'SAP · RMT'], ['FM', 'K2 · FM']].map(([k, l]) => `<button class="${u === k ? 'on' : ''}" aria-pressed="${u === k}" data-squ="${k}">${l} ${sapNew(k).length + sapNoRef(k).length}</button>`).join('')}</div></div>
+    ${a.length || b.length ? `<section class="box sq-go"><div class="btns"><button class="btn" id="sqCopy" ${n ? '' : 'disabled'}>คัดลอกลง Excel (<span class="sqN">${n}</span> ใบ)</button><button class="btn ghost" id="sqXls" ${n ? '' : 'disabled'}>ดาวน์โหลดไฟล์ Excel</button></div>
+      <p class="sub">คัดลอกแล้วไปที่ชีทรับข้อมูล ล้างของเดิม แล้ววางที่ช่อง A1 · ใบละ 1 แถว มีหัวตาราง</p></section>
+    ${sec(a, 'รอแจ้ง ' + sys)}${sec(b, 'ส่งช่างไปแล้ว ยังไม่มีเลขที่')}
+    <section class="box sq-back"><h3>ใส่เลขที่ใบแจ้ง</h3><label class="sub" for="sqPaste">พิมพ์ในช่องของแต่ละใบ หรือคัดลอกจาก Excel มาวางตรงนี้ (เลขใบงานในเว็บ กับ เลขที่ ${sys})</label>
+      <textarea id="sqPaste" class="inp" rows="3" placeholder="MR-2026-0001	1000123"></textarea><p class="sub" id="sqMsg" role="status"></p>
+      <button class="btn ok" id="sqSave">บันทึกเลขที่</button></section>` : `<div class="empty">ไม่มีใบที่รอแจ้ง ${sys}</div>`}
+    ${c.length ? `<h3 class="sec">แจ้งแล้ว รอ ${u} ซ่อม (${c.length})</h3><div class="sq">${c.map(q => `<div class="sq-r sq-d"><button type="button" class="sq-t" data-open="${esc(q.id)}"><b>${esc(q.machine_no || '-')} · ${esc(String(q.symptom || '').slice(0, 80))}</b><small>${esc(q.id)} · แจ้งในเว็บมา ${daysSince(q.created_at)} วัน</small></button><b class="mono">${esc(q.external_ref)}</b>${dueBadge(q)}</div>`).join('')}</div>` : ''}`;
+}
+// อ่านแถวที่วาง: 2 คอลัมน์ (เลขใบงาน, เลขที่) หรือทั้งแถวของชีท · รับเฉพาะที่หน้าตาเป็นเลขที่ใบแจ้ง
+const okRef = v => /^[A-Za-z0-9][A-Za-z0-9\/-]{3,29}$/.test(v) && (v.match(/\d/g) || []).length >= 4 && !/^\d+[Ee]\d+$/.test(v);
+function sapRead(text, ids) {
+  const got = {}, bad = [];
+  String(text).split(/\r?\n/).filter(l => l.trim()).forEach(l => {
+    const tab = l.includes('\t'), t = (tab ? l.split('\t') : l.trim().split(/[\s,;]+/)).map(x => x.trim()), i = t.findIndex(x => ids.some(d => d.toLowerCase() === x.toLowerCase()));
+    if (i < 0) { if (!t.includes(SAP_COLS[0])) bad.push(l.trim().slice(0, 40)); return; }
+    const id = ids.find(d => d.toLowerCase() === t[i].toLowerCase()), rest = t.filter((x, j) => j !== i && x), ref = t.length >= SAP_COLS.length ? t[SAP_COLS.length - 1] : rest.length === 1 ? rest[0] : '';
+    if (okRef(ref)) got[id] = ref; else bad.push(`${id} ${ref || '(ไม่มีเลขที่)'}`);
+  });
+  return { got, bad };
+}
+function bindSap() {
+  if (S.view !== 'sap' || !isSap()) return;
+  const inp = S.sapIn ||= {}, off = S.sapOff ||= {}, msg = t => { $('#sqMsg').textContent = t; };
+  $$('[data-squ]').forEach(b => b.onclick = () => { S.sapU = b.dataset.squ; render(); });
+  if (!$('#sqCopy')) return;
+  $$('[data-sqc]').forEach(c => c.onchange = () => { off[c.dataset.sqc] = !c.checked; const n = sapPick().length; $('.sqN').textContent = n; $('#sqCopy').disabled = $('#sqXls').disabled = !n; });
+  $$('[data-sqi]').forEach(e => e.oninput = () => { inp[e.dataset.sqi] = e.value; delete $('#sqSave').dataset.sure; $('#sqSave').textContent = 'บันทึกเลขที่'; });
+  const rows = () => [SAP_COLS, ...sapPick().map(sapLine)];
+  $('#sqCopy').onclick = async () => { const l = rows(); toast(await copyText(tsv(l)) ? `คัดลอก ${l.length - 1} ใบแล้ว ไปวางที่ช่อง A1 ได้เลย` : 'คัดลอกไม่ได้ · ใช้ปุ่มดาวน์โหลดไฟล์ Excel แทน'); };
+  $('#sqXls').onclick = () => {
+    const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(rows()); ws['!cols'] = SAP_COLS.map((h, i) => ({ wch: [7, 8].includes(i) ? 40 : i === 2 || i === 4 ? 28 : 15 }));
+    XLSX.utils.book_append_sheet(wb, ws, 'DataWeb'); XLSX.writeFile(wb, `CAPD-${sapSys()}-${todayStr()}.xlsx`);
+  };
+  $('#sqPaste').oninput = e => {
+    if (!e.target.value.trim()) return msg('');
+    const { got, bad } = sapRead(e.target.value, [...$$('[data-sqi]')].map(x => x.dataset.sqi)), n = Object.keys(got).length;
+    $$('[data-sqi]').forEach(x => { if (got[x.dataset.sqi]) { x.value = got[x.dataset.sqi]; x.oninput(); } });
+    msg(`ใส่ให้แล้ว ${n} ใบ${n ? ' · ตรวจแล้วกดบันทึก' : ''}${bad.length ? ` · อ่านไม่ได้ ${bad.length} แถว: ${bad.slice(0, 3).join(' | ')}` : ''}`);
+  };
+  $('#sqSave').onclick = async e => {
+    const bt = e.currentTarget, todo = [...$$('[data-sqi]')].map(x => [D.requests.find(q => q.id === x.dataset.sqi), x.value.trim()]).filter(x => x[0] && x[1]);
+    if (!todo.length) return toast('ยังไม่ได้ใส่เลขที่');
+    const same = todo.filter(([q, v], i) => todo.some((o, j) => j !== i && o[1] === v) || D.requests.some(o => o.id !== q.id && o.external_ref === v));
+    if (same.length && !bt.dataset.sure) { bt.dataset.sure = 1; bt.textContent = 'ยืนยันบันทึกเลขซ้ำ?'; return msg(`เลขซ้ำกับใบอื่น: ${same.map(([q, v]) => `${q.id} = ${v}`).join(' | ')}`); }
+    bt.disabled = true; const bad = []; let n = 0;
+    for (const [q, v] of todo) {
+      const sys = q.repair_unit === 'FM' ? 'K2' : 'SAP', isNew = q.status === 'wait_admin';
+      // เปิดหน้าค้างไว้: อ่านล่าสุดก่อน ไม่ทับเลขที่คนอื่นบันทึก
+      const { data: now, error: e1 } = await sb.from('requests').select('id,status,external_ref').eq('id', q.id).single();
+      if (e1 || !now || now.status !== q.status || now.external_ref) { bad.push(`${q.id} ${e1 ? 'อ่านข้อมูลไม่ได้' : 'มีคนแก้ไปแล้ว'}`); if (!e1) delete inp[q.id]; continue; }
+      const { error } = await sb.from('requests').update(isNew ? { status: 'ext_repair', external_ref: v } : { external_ref: v }).eq('id', q.id).eq('status', q.status);
+      if (error) { bad.push(`${q.id} ${error.message}`); continue; }
+      await addLog(q.id, isNew ? `Admin แจ้งซ่อม ${q.repair_unit} ผ่าน ${sys} เลขที่ ${v}` : `Admin ใส่เลขที่ ${sys} ภายหลัง: ${v}`);
+      n++; delete inp[q.id]; delete off[q.id];
+    }
+    toast(bad.length ? `บันทึก ${n} ใบ · ไม่สำเร็จ ${bad.length}: ${bad.slice(0, 2).join(' | ')}` : `บันทึกเลขที่ ${n} ใบแล้ว`);
+    await loadAll(); render();
+  };
+}
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* เบราว์เซอร์เก่า / ไม่ให้สิทธิ์: ใช้วิธีเดิม */ }
   const a = document.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.append(a); a.select();
@@ -1677,7 +1767,7 @@ async function copyText(t) {
   a.parentNode.removeChild(a); return ok;
 }
 function sapLaterBox(q) {
-  if (!isSap() || q.job_type !== 'normal' || q.external_ref || !['ext_repair', 'closed'].includes(q.status)) return '';
+  if (!isSap() || q.job_type !== 'normal' || q.external_ref || !(q.status === 'ext_repair' || (isAdmin() && q.status === 'closed'))) return '';
   return box(`Admin: ใส่เลขที่ ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} ภายหลัง (ซ่อมด่วนนอกเวลา)`, `${sapCopy(q)}<div class="form"><div class="field"><label for="slRef">เลขที่ใบแจ้งงาน ${q.repair_unit === 'FM' ? 'K2' : 'SAP'} *</label><input id="slRef" class="inp"></div></div>
     <div class="btns" style="margin-top:12px"><button class="btn ok" data-act="admin_ref">บันทึกเลขที่</button></div>`);
 }
@@ -4508,6 +4598,7 @@ function bind() {
   $$('[data-filter]').forEach(b => b.onclick = () => { S.filter = b.dataset.filter; render(); });
   $$('[data-kind]').forEach(b => b.onclick = () => { S.docKind = b.dataset.kind; render(); });
   $$('[data-act]').forEach(b => b.onclick = () => act(b.dataset.act));
+  bindSap();
   $$('[data-sapc]').forEach(b => b.onclick = async () => {
     const q = D.requests.find(x => x.id === S.sel), k = b.dataset.sapc; if (!q) return;
     const row = k === 'all' ? null : sapRows(q)[k];

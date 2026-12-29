@@ -47,6 +47,7 @@ const SUITES = [
   { name: '37-menu-groups', mode: 'trial' },
   { name: '38-sap-copy', mode: 'trial' },
   { name: '39-find-machine', mode: 'trial' },
+  { name: '40-sap-queue', mode: 'trial' },
   { name: '13-upgrade-legacy-db', mode: 'upgrade' },
   { name: '12-parts-purchase', mode: 'upgrade', label: '12-parts (after upgrade)' }
 ];

@@ -1404,3 +1404,10 @@ button.cf-t{cursor:pointer}
 .mf-l button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:minmax(76px,auto) minmax(0,1fr);gap:12px;align-items:center;width:100%;min-height:48px;padding:6px 10px;border-radius:8px;font-size:14px}.mf-l button.on,.mf-l button:hover{background:var(--p-soft)}
 .mf-l button span{overflow-wrap:anywhere}.mf-l small{display:block;font-size:12.5px;color:var(--muted)}
 .tb-search{position:relative}.tb-search .mf-l{right:auto;width:420px;top:calc(100% + 8px)}
+/* รวมงานแจ้ง SAP / K2 */
+.sq{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}.sq-r{display:flex;align-items:center;gap:10px;padding:8px 14px;min-height:60px;border-top:1px solid var(--line)}.sq-r:first-child{border-top:0}
+.sq-c{display:grid;place-items:center;width:32px;height:44px;flex:none;cursor:pointer}.sq-c input{width:19px;height:19px}.sq-t{all:unset;box-sizing:border-box;cursor:pointer;flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}.sq-t:hover b{color:var(--p)}.sq-t:focus-visible{outline:2px solid var(--p);outline-offset:3px;border-radius:6px}.sq-t small{font-size:12.5px;color:var(--muted)}
+.sq-r .inp{width:190px;flex:none}.sq-go{margin-bottom:4px}.sq-go .sub,.sq-back .sub{margin:8px 0 0;display:block}.sq-back{margin-top:16px}.sq-back h3{margin:0}.sq-back textarea{margin-top:8px}.sq-back .btn{margin-top:10px}#sqMsg:empty{display:none}
+.sq-home{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;width:100%;padding:12px 16px;margin-bottom:16px;background:var(--p-soft);border:1px solid var(--p);border-radius:12px}.sq-home span{flex:1}.sq-home small{display:block;font-size:12.5px;color:var(--muted)}.sq-home i{font-style:normal;font-weight:600;color:var(--p)}.sq-home:focus-visible{outline:2px solid var(--p);outline-offset:2px}
+@media(max-width:820px){.sq-r{flex-wrap:wrap;padding:10px 12px}.sq-r .inp{width:100%}.sq-go .btn,.sq-back .btn{width:100%}}
+.sq-back textarea{width:100%;box-sizing:border-box}#sqCopy{gap:0;white-space:pre}
