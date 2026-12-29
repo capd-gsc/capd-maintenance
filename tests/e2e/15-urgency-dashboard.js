@@ -77,7 +77,8 @@ await p.setViewportSize({width:390,height:844});await W(300);
 ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'dashboard fits a phone screen');
 await p.screenshot({path:'dashboard-phone.png',fullPage:true});
 
-// 7. หน้าแรก: ปุ่ม "เกินกำหนด" ไปที่ภาพรวม
+// 7. หน้าแรก: จำนวนงานของฉันที่เกินกำหนด
 await p.setViewportSize({width:1280,height:900});await as(U(2));
-ok(await p.locator('.sc[data-nav="dash"]').count()===1,'home shows an overdue shortcut');
+ok(!/เกินกำหนด/.test(await p.textContent('.hello')),'overdue job waiting on Admin is not counted for the foreman');
+await as(U(1));await p.evaluate(()=>document.querySelector('.tnav [data-nav="home"]').click());await W(300);ok(/เกินกำหนด 1/.test(await p.textContent('.hello')),'it is counted for the person it waits on');
 console.log('errors',errs);await b.close();await db.end();process.exit(0);})();

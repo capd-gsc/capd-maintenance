@@ -310,8 +310,30 @@ function confirmBad(id) {
   $('#cfGo').onclick = async () => { const n = $('#cfNote').value.trim(); if (!n) return toast('ใส่อาการที่ยังเหลือ'); $('#cfGo').disabled = true; if (!await sendConfirm(id, false, n, $('#cfDown').checked) && $('#cfGo')) $('#cfGo').disabled = false; };
 }
 // เครื่องที่ฉันเป็นผู้ดูแล (Responsibility) มีใบซ่อมค้าง ถึงแม้ยังไม่ใช่คิวของฉัน
+const sentByMe = q => OPEN(q.status) && q.reporter === S.me.email && q.job_type !== 'pmcal';
+// ใบที่ฉันแจ้ง: อยู่ขั้นไหน รอใคร (ใบที่ถึงคิวฉันเองอยู่ใน "สิ่งที่ต้องทำตอนนี้" แล้ว)
+function reportedBox(t) {
+  const seen = new Set(t.map(q => q.id)), rs = D.requests.filter(q => sentByMe(q) && !seen.has(q.id)); if (!rs.length) return '';
+  return `<section class="box" id="hmSent"><h3>ใบที่ฉันแจ้ง (${rs.length})</h3>${rs.slice(0, 5).map(q => { const n = daysSince(q.created_at); return `<button class="hm-r" data-open="${esc(q.id)}"><span class="hm-t"><b>${q.machine_no ? esc(q.machine_no) + ' · ' : ''}${esc(String(q.symptom || '').slice(0, 80))}</b><small>รอ ${esc(ownerText(q))} · แจ้ง${n > 0 ? `มา ${n} วัน` : 'วันนี้'}</small></span><span class="hm-p">${pill(q.status)}${holdPill(q)}${dueBadge(q)}</span></button>`; }).join('')}${rs.length > 5 ? '<button class="btn ghost sm" id="hmSentAll">ดูทั้งหมด</button>' : ''}</section>`;
+}
+// PM / CAL ของเครื่องที่ฉันดูแล + นัด Vendor ของฉัน (60 วัน) · team = ใบที่ระบบยกระดับมาให้ Foreman Day / Manager ตาม
+function myPlan(t) {
+  const seen = new Set(t.map(q => q.id)), me = S.me.email, own = planList().filter(x => (x.days <= 60 || x.job) && !(x.job && !OPEN(x.job.status)) && (x.job?.assignee || x.m.responsibility) === me && !seen.has(x.job?.id)).map(x => ({ date: x.next, days: x.days, title: `${x.kind} ${x.m.machine_no}`, sub: x.m.machine_name || '', open: x.job?.id, scan: x.m.machine_no }));
+  D.requests.filter(q => OPEN(q.status) && q.vendor_date && q.vendor_date >= todayIso() && [q.assignee, q.reporter].includes(me)).forEach(q => own.push({ date: q.vendor_date, days: daysLeft(q.vendor_date), title: `นัด Vendor ${q.machine_no || ''}`.trim(), sub: q.vendor || q.symptom || '', open: q.id }));
+  const mine = new Set(own.map(x => x.open).filter(Boolean));
+  D.requests.filter(q => OPEN(q.status) && pmLater(q) && q.assignee === me && !mine.has(q.id)).forEach(q => { mine.add(q.id); own.push({ date: q.due_date, days: daysLeft(q.due_date), title: `${q.pmcal_kind} ${q.machine_no}`, sub: M(q.machine_no).machine_name || '', open: q.id }); });
+  return { own: own.sort((a, b) => a.date.localeCompare(b.date)), team: myReminders().filter(q => !seen.has(q.id) && !mine.has(q.id)).map(q => ({ date: q.due_date, days: daysLeft(q.due_date), title: `${q.pmcal_kind} ${q.machine_no}`, sub: nm(q.assignee), open: q.id })).sort((a, b) => a.date.localeCompare(b.date)) };
+}
+const whenText = d => d < 0 ? `เกิน ${-d} วัน` : d === 0 ? 'วันนี้' : d === 1 ? 'พรุ่งนี้' : `อีก ${d} วัน`;
+const planRow = x => `<button class="hm-r" ${x.open ? `data-open="${esc(x.open)}"` : `data-scan="${esc(x.scan)}"`}><span class="hm-t"><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></span><span class="hm-p"><span class="pill ${x.days < 0 ? 's-rej' : x.days <= 30 ? 's-wait' : 's-queue'}">${whenText(x.days)}</span><small>${dmy(x.date)}</small></span></button>`;
+function planHome({ own, team }) {
+  const sec = (l, h, id) => l.length ? `<h3>${h} (${l.length})</h3>${l.slice(0, 5).map(planRow).join('')}${l.length > 5 ? `<button class="btn ghost sm" ${id}>ดูทั้งหมด</button>` : ''}` : '';
+  return own.length || team.length ? `<section class="box" id="hmPlan">${sec(own, own.some(x => x.title.startsWith('นัด')) ? 'PM / CAL และนัดของฉัน' : 'PM / CAL ของฉัน', 'id="hmPlanAll"')}${sec(team, 'PM / CAL ของทีมที่ต้องตาม', 'data-nav="cal"')}</section>` : '';
+}
+const reviewHome = () => { const w = reviewMine(); return w.length ? `<section class="box" id="hmRev"><h3>รอฉันประเมินผู้ซ่อม (${w.length})</h3>${w.slice(0, 3).map(q => `<div class="hm-r"><span class="hm-t"><b>${esc(targetOf(q))}</b><small>${q.machine_no ? esc(q.machine_no) + ' · ' : ''}${esc(String(q.symptom || '').slice(0, 60))}</small></span><button class="btn ghost sm" data-review="${esc(q.id)}">ประเมิน</button></div>`).join('')}${w.length > 3 ? '<button class="btn ghost sm" data-nav="vscore">ดูทั้งหมด</button>' : ''}</section>` : ''; };
+const partsHome = () => { const l = D.hasParts && canParts() ? lowParts() : []; return l.length ? `<section class="box" id="hmParts"><h3>อะไหล่ต่ำกว่า Min (${l.length})</h3>${l.slice(0, 5).map(x => `<button class="hm-r" data-nav="parts"><span class="hm-t"><b>${esc(x.name || x.part_no)}</b><small>${esc(x.part_no)}</small></span><span class="hm-p"><span class="pill ${Number(x.stock) > 0 ? 's-wait' : 's-rej'}">เหลือ ${qty(x.stock)}</span><small>Min ${qty(x.min_qty)}</small></span></button>`).join('')}${l.length > 5 ? '<button class="btn ghost sm" data-nav="parts">ดูทั้งหมด</button>' : ''}</section>` : ''; };
 function myMachBox() {
-  const mine = new Set(myTasks().map(q => q.id)), rs = D.requests.filter(q => OPEN(q.status) && !['pmcal', 'purchase'].includes(q.job_type) && q.machine_no && M(q.machine_no).responsibility === S.me.email && !mine.has(q.id)).sort((a, b) => !!b.machine_down - !!a.machine_down);
+  const mine = new Set(myTasks().map(q => q.id)), rs = D.requests.filter(q => OPEN(q.status) && !['pmcal', 'purchase'].includes(q.job_type) && q.machine_no && M(q.machine_no).responsibility === S.me.email && !mine.has(q.id) && !sentByMe(q)).sort((a, b) => !!b.machine_down - !!a.machine_down);
   return rs.length ? `<section class="box mm-box"><h3>เครื่องที่คุณดูแล มีงานซ่อมค้าง (${rs.length})</h3><div class="jobs">${rs.map(jobCard).join('')}</div></section>` : '';
 }
 // MEMO ที่ถึงคิวฉันอนุมัติ: ขึ้นบนสุดของหน้าภาพรวม (หน้าแรกของ Manager)
@@ -323,7 +345,10 @@ const addLog = (id, action) => sb.from('request_logs').insert({ request_id: id, 
 
 // งานของฉัน = เฉพาะใบงานที่รอให้ฉันดำเนินการ (Admin ดูทั้งหมดได้ที่หน้าใบงาน)
 // นอกเวลา Admin งาน High ที่รออนุมัติเป็นงานของ Foreman Shift ด้วย
-function myTasks() { return D.requests.filter(q => OPEN(q.status) && (isMine(q) || (role() === 'foreman_shift' && canNightApprove(q)))); }
+// ใบ PM / CAL ที่ยังไม่เริ่มและเหลือเกิน 30 วัน ยังไม่นับเป็นงานตอนนี้ (อยู่ในกล่อง PM / CAL ของฉัน)
+const pmLater = q => q.job_type === 'pmcal' && !q.action_at && !!q.due_date && daysLeft(q.due_date) > 30;
+const pmLate = q => q.job_type === 'pmcal' && !!q.due_date && daysLeft(q.due_date) < 0;
+function myTasks() { return D.requests.filter(q => OPEN(q.status) && !pmLater(q) && (isMine(q) || (role() === 'foreman_shift' && canNightApprove(q)))); }
 function planList() {
   const out = [], today = new Date(); today.setHours(0, 0, 0, 0);
   for (const m of D.machines) {
@@ -486,7 +511,7 @@ function cats() {
     ['over', 'ภาพรวม', [['dash', 'ภาพรวม', 'สถานะเครื่อง · งานซ่อม · PM / CAL']]],
     ['work', 'งานซ่อม', [['home', 'งานของฉัน', 'สิ่งที่ต้องทำตอนนี้', myTasks().length], canReport() ? ['new', 'แจ้งซ่อม', 'เปิดใบงานใหม่'] : null, D.hasDuty ? [shiftNew().length ? 'shift' : 'duty', 'งานกะ', 'ตารางกะ · ส่งต่อกะ', shiftNew().length] : D.hasOps ? ['shift', 'ส่งต่อกะ', 'เรื่องที่กะก่อนฝากไว้', shiftNew().length] : null, ['approve', 'รออนุมัติ', 'ใบงานรอ Foreman Day · MEMO', apprCount()], ['list', 'ใบงานทั้งหมด', 'ค้นหา · กรอง · Export Excel']]],
     ['plan', 'แผนบำรุงรักษา', [['cal', 'แผน PM / CAL', 'ปฏิทิน · พิมพ์ Tag · แผนรายปี', myReminders().length], ck ? ['checks', 'ตรวจเครื่องประจำวัน', 'Checklist ก่อนใช้งาน', isFD() ? ckNgToday() : 0, 'ck:today'] : null, D.hasMap ? ['map', 'แผนผังเครื่อง', 'จุดที่ยังไม่ตรวจวันนี้'] : null, D.hasOps ? ['booking', 'จองเครื่อง', 'คิวใช้เครื่อง'] : null]],
-    ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], D.hasParts ? ['vendors', 'Vendor', 'ผู้ขาย · ผู้รับเหมา'] : null, D.hasOps ? ['vscore', 'ประเมินผู้ซ่อม', 'คะแนน · ตรงเวลา · เสียซ้ำ', toReview().filter(q => q.reporter === S.me.email).length] : null, D.hasOps ? ['contracts', 'ประกัน / สัญญา', 'วันหมดอายุ · ครอบคลุมอะไร', canPlan() ? contractSoon().length : 0] : null]],
+    ['stock', 'อะไหล่และจัดซื้อ', [['parts', 'คลังอะไหล่', 'เบิก · ขอซื้อ · ต่ำกว่า Min', canParts() ? lowParts().length : 0], D.hasParts ? ['vendors', 'Vendor', 'ผู้ขาย · ผู้รับเหมา'] : null, D.hasOps ? ['vscore', 'ประเมินผู้ซ่อม', 'คะแนน · ตรงเวลา · เสียซ้ำ', reviewMine().length] : null, D.hasOps ? ['contracts', 'ประกัน / สัญญา', 'วันหมดอายุ · ครอบคลุมอะไร', canPlan() ? contractSoon().length : 0] : null]],
     ['master', 'ข้อมูลหลัก', [['machine', 'เครื่องจักร', 'Machine Master · QR · นำเข้า Excel'], ck ? ['checks', 'แบบฟอร์ม Checklist', 'หัวข้อตรวจของแต่ละเครื่อง', 0, 'ck:forms'] : null, D.hasCrew ? ['crew', 'ทักษะทีมงาน', 'Skill Matrix · ใครใช้เครื่องไหนได้'] : null, D.hasGuides ? ['guides', 'คู่มือแก้เอง', 'อาการ · วิธีแก้เบื้องต้น', canGuide() ? D.guides.filter(g => g.status === 'draft').length : 0] : null, ['docs', 'คลังเอกสาร', 'คู่มือ · Certificate · เอกสารแนบ'], isAdmin() ? ['admin', 'ผู้ใช้และสิทธิ์', 'บทบาท · ชื่อย่อ · ผู้อนุมัติ'] : null]],
     ['report', 'รายงาน', [['report', 'รายงานและสรุป', 'MTTR · Downtime · ค่าซ่อม · Export'], ['repeat', 'เครื่องเสียซ้ำ', 'เสียบ่อย · MTBF', repeatList().length], D.hasOps ? ['budget', 'งบประมาณ', 'PM · CAL · ซ่อม รายปี'] : null]]
   ].map(([k, l, it]) => [k, l, it.filter(Boolean)]);
@@ -642,7 +667,7 @@ function nextAct(q) {
 function taskCards(rows, empty) {
   if (!rows.length) return `<div class="empty">${empty}</div>`;
   return `<div class="tcards">${rows.map(q => { const m = M(q.machine_no); return `<article class="tcard u-b-${esc(q.urgency)}">
-    <div class="tc-top"><span class="u-${esc(q.urgency)} tc-u">${esc(q.urgency)}</span>${q.machine_down ? '<span class="pill s-rej">เครื่องหยุด</span>' : ''}${holdPill(q)}${dueBadge(q)}<span class="sub">${esc(q.id)} · ${fd(q.created_at)}</span></div>
+    <div class="tc-top"><span class="u-${esc(q.urgency)} tc-u">${esc(q.urgency)}</span>${q.machine_down ? '<span class="pill s-rej">เครื่องหยุด</span>' : ''}${holdPill(q)}${q.job_type === 'pmcal' && q.due_date ? `<span class="pill ${pmLate(q) ? 's-rej' : 's-wait'}">${pmLate(q) ? '' : 'ครบกำหนด'}${whenText(daysLeft(q.due_date))}</span>` : dueBadge(q)}<span class="sub">${esc(q.id)} · ${fd(q.created_at)}</span></div>
     <b class="tc-m">${q.machine_no ? esc(q.machine_no) + ' · ' : ''}${esc(String(q.symptom || '').slice(0, 80))}</b>
     <span class="sub">${q.machine_no ? esc(m.machine_name || '') + ' · ' : ''}${esc(jobType(q))}</span>
     <button class="btn tc-go" data-open="${esc(q.id)}" data-goact="1">${esc(nextAct(q))}</button></article>`; }).join('')}</div>`;
@@ -656,10 +681,10 @@ function taskTable(rows, empty = 'ไม่มีรายการ', cardsOnly 
   </tbody></table></div>`;
 }
 // งานเข้า / ปิด รายสัปดาห์ (8 สัปดาห์ล่าสุด)
-function weekChart() {
+function weekChart(rq) {
   const wk = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getTime(); };
   const now = wk(Date.now()), weeks = Array.from({ length: 8 }, (_, i) => now - (7 - i) * 7 * 864e5);
-  const rows = weeks.map(w => ({ w, inn: D.requests.filter(q => wk(q.created_at) === w).length, out: D.requests.filter(q => q.status === 'closed' && q.end_at && wk(q.end_at) === w).length }));
+  const rows = weeks.map(w => ({ w, inn: rq.filter(q => wk(q.created_at) === w).length, out: rq.filter(q => q.status === 'closed' && q.end_at && wk(q.end_at) === w).length }));
   const mx = Math.max(1, ...rows.flatMap(r => [r.inn, r.out])), W = 340, base = 104, hgt = 82, gap = 40, bw = 13;
   const bars = rows.map((r, i) => { const x = 18 + i * gap, d = new Date(r.w); return `<rect x="${x}" y="${base - r.inn / mx * hgt}" width="${bw}" height="${r.inn / mx * hgt}" rx="2" class="c-in"><title>${r.inn} งานเข้า</title></rect><rect x="${x + bw + 2}" y="${base - r.out / mx * hgt}" width="${bw}" height="${r.out / mx * hgt}" rx="2" class="c-out"><title>${r.out} งานปิด</title></rect><text x="${x + bw}" y="${base + 16}" text-anchor="middle" class="c-lbl">${d.getDate()} ${TH[d.getMonth()]}</text>`; }).join('');
   const last = rows.at(-1);
@@ -735,38 +760,23 @@ function mDocs(m, docs) {
 const VIEWS = {
   home() {
     if (isOp()) return opHome();
-    const t = myTasks(), open = D.requests.filter(q => OPEN(q.status)), rem = myReminders();
-    const crit = open.filter(q => sla(q)?.state === 'late').length, soon = rem.filter(q => daysLeft(q.due_date) <= 30).length;
-    const pl = planList(), onTime = pl.filter(x => x.days >= 0).length;
-    const apprN = D.requests.filter(q => (q.status === 'pending_fd' && canFD(q.machine_no)) || (q.status === 'memo_approval' && q.memo_approvers[q.memo_step] === S.me.email)).length;
-    const ckTodo = D.hasChecklist ? ckLeftToday().length : 0, ckNg = D.hasChecklist && canReport() ? ckNgOpen().length : 0;
-    const sc = (ic, label, sub, attr, n, tone = '', c = 'work') => `<button class="sc ${tone}" data-hue="${c}" ${attr}><span class="sc-i">${ic}</span><span class="sc-t"><b>${label}</b><small>${sub}</small></span>${n ? `<i class="sc-n" data-count="${n}">${n}</i>` : ''}</button>`;
-    const shortcuts = [
-      sc(IC.qr, 'สแกน QR', 'แจ้งซ่อม · ตรวจ · ดูเครื่อง', 'data-scanqr', 0, 'sc-main'),
-      canCreate() ? sc(IC.new, 'แจ้งซ่อม', 'เปิดใบงานใหม่', 'data-nav="new"', 0) : '',
-      role() === 'manager' && !isAdmin() ? '' : sc(IC.home, 'งานรอฉัน', t.length ? 'กดเพื่อดูรายการ' : 'ไม่มีงานค้าง', 'data-hometab="mine"', t.length),
-      apprN ? sc(IC.approve, 'รออนุมัติ', role() === 'manager' ? 'MEMO รอคุณ' : 'ใบงานรอ FD', 'data-hometab="appr"', apprN, 'sc-warn') : '',
-      crit ? sc(IC.warn, 'เกินกำหนด', 'งานซ่อมที่เลยกำหนดเสร็จ', 'data-nav="dash"', crit, 'sc-bad') : '',
-      ckNg ? sc(IC.warn, 'NG รอแจ้งซ่อม', 'ผลตรวจก่อนใช้งานวันนี้', 'data-nav="checks"', ckNg, 'sc-bad') : '',
-      ckTodo ? sc(IC.checks, 'ตรวจเครื่อง', 'ยังไม่ตรวจวันนี้', 'data-nav="checks"', ckTodo, '', 'plan') : '',
-      sc(IC.cal, 'PM / CAL', soon ? 'ครบใน 30 วัน' : 'ดูแผน', 'data-nav="cal"', soon, '', 'plan'),
-      canCreate() && D.hasParts ? sc(IC.parts, 'อะไหล่', 'เบิก · ขอซื้อ', 'data-nav="parts"', 0, '', 'stock') : ''
-    ].filter(Boolean).join('');
-    return `<div class="hello"><h1>สวัสดี, ${esc(String(S.me.full_name || S.me.email).split(' ')[0])}</h1><span class="sub">${esc(roleText(S.me))}${t.length ? ` · มี ${t.length} งานรอคุณ` : ' · ไม่มีงานค้าง'}</span></div>
-    <div class="shortcuts">${shortcuts}</div>
-    ${confirmHome()}${canCrew() ? repBox() : ''}${myMachBox()}
-    ${rem.length ? `<div class="remind"><b>${IC.cal} PM / CAL ที่ต้องเริ่มดำเนินการ</b>${rem.map(q => { const d = daysLeft(q.due_date); return `<div class="rrow" data-open="${esc(q.id)}"><span class="tier t${tierOf(d)}">ขั้น ${tierOf(d)}</span><span><b>${esc(q.machine_no)}</b> ${esc(q.pmcal_kind)} ครบกำหนด ${fd(q.due_date)} · ${d < 0 ? 'เกิน ' + (-d) : 'อีก ' + d} วัน</span><span class="sub">${esc(nm(q.assignee))}</span></div>`; }).join('')}</div>` : ''}
+    // เฉพาะเรื่องของคนที่ล็อกอิน · ตัวเลขทั้งแผนกอยู่หน้าภาพรวม
+    const lateQ = q => sla(q)?.state === 'late' || pmLate(q), t = myTasks().sort((a, b) => lateQ(b) - lateQ(a)), plan = myPlan(t);
+    const late = t.filter(lateQ).length + plan.own.filter(x => x.days < 0).length, ckNg = D.hasChecklist && canReport() ? ckNgOpen().length : 0;
+    const sc = (ic, label, sub, attr, n, tone = '') => `<button class="sc ${tone}" data-hue="work" ${attr}><span class="sc-i">${ic}</span><span class="sc-t"><b>${label}</b><small>${sub}</small></span>${n ? `<i class="sc-n" data-count="${n}">${n}</i>` : ''}</button>`;
+    const fdRows = D.requests.filter(q => q.status === 'pending_fd').sort((a, b) => canFD(b.machine_no) - canFD(a.machine_no)), memoRows = D.requests.filter(q => q.status === 'memo_approval' && (isAdmin() || q.memo_approvers[q.memo_step] === S.me.email));
+    const appr = isAdmin() || is('foreman_day', 'manager') ? ['appr', 'รออนุมัติทั้งหมด', `<h3 class="sec" style="margin-top:4px">ใบแจ้งซ่อมรอ Foreman Day อนุมัติ (${fdRows.length})</h3>${taskTable(fdRows, 'ไม่มีใบงานรออนุมัติ', true)}<h3 class="sec">MEMO รอ${isAdmin() ? ' Manager' : 'คุณ'}อนุมัติ (${memoRows.length})</h3>${taskTable(memoRows, 'ไม่มี MEMO รออนุมัติ', true)}`, fdRows.length + memoRows.length] : null;
+    // มือถือเรียงตาม hm-1..9 (style.css) · คอมแบ่งซ้าย: งาน / ขวา: กะและแผน
+    const at = (n, h) => h ? `<div class="hm hm-${n}">${h}</div>` : '';
+    return `<div class="hello"><h1>สวัสดี, ${esc(String(S.me.full_name || S.me.email).split(' ')[0])}</h1><span class="sub">${esc(roleText(S.me))}${t.length ? ` · มี ${t.length} งานรอคุณ` : ' · ไม่มีงานค้าง'}${late ? ` · <b class="u-Critical">เกินกำหนด ${late}</b>` : ''}</span></div>
+    <div class="shortcuts hm-sc">${sc(IC.qr, 'สแกน QR', 'แจ้งซ่อม · ตรวจ · ดูเครื่อง', 'data-scanqr', 0, 'sc-main')}${canCreate() ? sc(IC.new, 'แจ้งซ่อม', 'เปิดใบงานใหม่', 'data-nav="new"', 0) : ''}${ckNg ? sc(IC.warn, 'NG รอแจ้งซ่อม', 'ผลตรวจก่อนใช้งานวันนี้', 'data-nav="checks"', ckNg, 'sc-bad') : ''}</div>
+    ${confirmHome()}${canCrew() ? repBox() : ''}
     <div class="home-grid">
-      <section class="stack" id="homeTasks">
-        ${(() => { const fdRows = D.requests.filter(q => q.status === 'pending_fd').sort((a, b) => canFD(b.machine_no) - canFD(a.machine_no)), memoRows = D.requests.filter(q => q.status === 'memo_approval' && (isAdmin() || q.memo_approvers[q.memo_step] === S.me.email)); const showAll = isAdmin() || is('foreman_day', 'manager'); return tabs('home', [['mine', 'สิ่งที่ต้องทำตอนนี้', taskCards(t, 'ไม่มีงานค้างสำหรับคุณ', true), t.length], showAll ? ['appr', 'รออนุมัติทั้งหมด', `<h3 class="sec" style="margin-top:4px">ใบแจ้งซ่อมรอ Foreman Day อนุมัติ (${fdRows.length})</h3>${taskTable(fdRows, 'ไม่มีใบงานรออนุมัติ', true)}<h3 class="sec">MEMO รอ${isAdmin() ? ' Manager' : 'คุณ'}อนุมัติ (${memoRows.length})</h3>${taskTable(memoRows, 'ไม่มี MEMO รออนุมัติ', true)}`, fdRows.length + memoRows.length] : null]); })()}
-      </section>
       <div class="stack">
-        ${opsHome()}
-        ${ckBox()}
-        ${nextUpCard()}
-        ${pl.length ? `<section class="box dial-box"><h3>PM / CAL ไม่เกินกำหนด</h3>${dial(onTime, pl.length, 'ตรงเวลา', `${onTime} จาก ${pl.length} แผน · เกินกำหนด ${pl.length - onTime}`)}</section>` : ''}
-        <section class="box"><h3>งานเข้า / ปิด รายสัปดาห์</h3>${weekChart()}</section>
+        <section class="hm hm-1" id="homeTasks">${tabs('home', [['mine', 'สิ่งที่ต้องทำตอนนี้', taskCards(t, 'ไม่มีงานค้างสำหรับคุณ', true), t.length], appr])}</section>
+        ${at(3, reportedBox(t))}${at(6, reviewHome())}${at(7, partsHome())}${at(8, myMachBox())}
       </div>
+      <div class="stack">${at(2, dutyHome() + notesHome())}${at(4, planHome(plan))}${at(5, bookHome())}${at(9, ckBox())}</div>
     </div>`;
   },
 
@@ -986,6 +996,7 @@ const VIEWS = {
   dash() {
     const f = S.dashType || 'all', inF = m => f === 'all' || (f === 'test' ? m.machine_type === 'เครื่องทดสอบ' : m.machine_type !== 'เครื่องทดสอบ');
     const ms = D.machines.filter(m => m.status !== 'Inactive' && inF(m)), mset = new Set(ms.map(m => m.machine_no));
+    const inSet = q => f === 'all' || mset.has(q.machine_no);
     const repair = q => !['pmcal', 'purchase'].includes(q.job_type);
     const open = D.requests.filter(q => OPEN(q.status) && repair(q) && (!q.machine_no || mset.has(q.machine_no)) && (f === 'all' || q.machine_no));
     const plan = planList().filter(x => mset.has(x.m.machine_no));
@@ -1042,6 +1053,9 @@ const VIEWS = {
         <h3 class="sec">ต้องตามต่อ</h3>
         ${plan.filter(x => x.days <= 30).slice(0, 8).map(x => `<div class="dash-up" ${x.job ? `data-open="${esc(x.job.id)}"` : ''}><span class="pill ${x.kind === 'CAL' ? 's-wait' : 's-queue'}">${x.kind}</span><b class="mono">${esc(x.m.machine_no)}</b><span class="sub">${esc(x.m.machine_name || '')}</span><span class="${x.days < 0 ? 'u-Critical' : 'sub'}">${x.days < 0 ? 'เกินกำหนด ' + (-x.days) + ' วัน' : 'ครบ ' + fd(x.next)}</span></div>`).join('') || '<div class="empty">ไม่มีงานใน 30 วันข้างหน้า</div>'}
       </section>
+      <section class="box dash-sec dial-box"><h2>PM / CAL ไม่เกินกำหนด</h2>${plan.length ? dial(plan.filter(x => x.days >= 0).length, plan.length, 'ตรงเวลา', `${plan.filter(x => x.days >= 0).length} จาก ${plan.length} แผน · เกินกำหนด ${plan.filter(x => x.days < 0).length}`) : '<div class="empty">ยังไม่มีแผน PM / CAL</div>'}</section>
+      <section class="box dash-sec"><h2>งานเข้า / ปิด รายสัปดาห์</h2>${weekChart(D.requests.filter(inSet))}</section>
+      ${visitsCard(inSet)}
     </div>`;
   },
 
@@ -1954,22 +1968,11 @@ function vendorLink(no) {
 const reduceMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
 const localDay = v => { const d = new Date(v); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-// รายการที่ใกล้ถึง: PM/CAL ใน 60 วัน (หรือเกินแล้ว) + วันนัด Vendor ของใบงานที่ยังเปิด · เรียงตามวัน
-function nextUp() {
-  const t0 = todayIso(), items = [];
-  planList().filter(x => x.days <= 60).forEach(x => items.push({ date: x.next, days: x.days, kind: x.kind, title: `${x.kind} ${x.m.machine_no}`, sub: x.m.machine_name || '', who: x.m.responsibility, open: x.job?.id, scan: x.m.machine_no }));
-  D.requests.filter(q => OPEN(q.status) && q.vendor_date && q.vendor_date >= t0).forEach(q => items.push({ date: q.vendor_date, days: daysLeft(q.vendor_date), kind: 'นัด', title: `นัด Vendor ${q.machine_no || ''}`.trim(), sub: q.vendor || q.symptom || '', who: q.assignee, open: q.id }));
-  return items.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6);
+// หน้าภาพรวม: วันนัด Vendor ที่จะถึงของทั้งแผนก
+function visitsCard(inSet) {
+  const l = D.requests.filter(q => OPEN(q.status) && q.vendor_date && q.vendor_date >= todayIso() && inSet(q)).sort((a, b) => a.vendor_date.localeCompare(b.vendor_date)).slice(0, 6);
+  return l.length ? `<section class="box dash-sec"><h2>นัด Vendor ที่จะถึง</h2>${l.map(q => planRow({ date: q.vendor_date, days: daysLeft(q.vendor_date), title: `${q.machine_no || ''} ${q.vendor || ''}`.trim() || q.id, sub: `${String(q.symptom || '').slice(0, 60)} · ${nm(q.assignee)}`, open: q.id })).join('')}</section>` : '';
 }
-function nextUpCard() {
-  const it = nextUp();
-  const when = x => x.days < 0 ? `เกิน ${-x.days} วัน` : x.days === 0 ? 'วันนี้' : x.days === 1 ? 'พรุ่งนี้' : `อีก ${x.days} วัน`;
-  return `<section class="nextup"><h3>ถัดไป</h3>${it.length ? it.map(x => `<a href="#" class="nu-row ${x.days < 0 ? 'late' : x.days <= 30 ? 'soon' : ''}" ${x.open ? `data-open="${esc(x.open)}"` : `data-scan="${esc(x.scan)}"`}>
-      <span class="nu-d"><b>${dmy(x.date)}</b><small>${when(x)}</small></span>
-      <span class="nu-t"><b>${esc(x.title)}</b><small>${esc(x.sub)}${x.who ? ' · ' + esc(nm(x.who)) : ''}</small></span></a>`).join('') : '<p class="nu-empty">ไม่มีงานใน 60 วันข้างหน้า</p>'}
-    <button class="nu-more" data-nav="cal">ดูปฏิทิน PM / CAL</button></section>`;
-}
-// หน้าปัด: ขีดรอบ 300 องศา เว้นช่องด้านล่าง · ขีดสว่างไล่ขึ้นถึงค่าจริง
 function dial(value, max, label, sub) {
   const size = 200, R = size / 2, r1 = R - 8, r0 = R - 24, ticks = 48;
   const lines = Array.from({ length: ticks }, (_, i) => { const a = (-240 + (i / (ticks - 1)) * 300) * Math.PI / 180; return `<line x1="${(R + Math.cos(a) * r0).toFixed(1)}" y1="${(R + Math.sin(a) * r0).toFixed(1)}" x2="${(R + Math.cos(a) * r1).toFixed(1)}" y2="${(R + Math.sin(a) * r1).toFixed(1)}"/>`; }).join('');
@@ -2954,13 +2957,9 @@ function shiftForm() {
     <div class="btns" style="margin-top:12px"><button class="btn" id="snGo">บันทึก</button><button class="btn ghost" data-close>ยกเลิก</button></div>`);
   $('#snGo').onclick = e => { const b = $('#snB').value.trim(); if (!$('#snS').value) return toast('เลือกกะของคุณ'); if (!b) return toast('พิมพ์เรื่องที่ฝาก'); try { localStorage.setItem(SHIFT_KEY, $('#snS').value); } catch (x) {} saveOps(e.currentTarget, sb.from('shift_notes').insert({ shift_date: todayIso(), shift: $('#snS').value, machine_no: $('#snM').value || null, body: b, follow: $('#snF').checked }), 'ฝากเรื่องแล้ว'); };
 }
-function opsHome() {
-  return dutyHome() + opsHome0();
-}
-function opsHome0() {
-  if (!D.hasOps) return ''; const n = shiftNew(), b = bookUp().filter(x => x.booked_by === S.me.email).slice(0, 3);
-  return (n.length ? `<section class="box"><h3>กะก่อนฝากไว้ (${n.length})</h3><div class="gd-rows">${n.slice(0, 3).map(shiftRow).join('')}</div>${n.length > 3 ? '<button class="btn ghost sm" data-nav="shift" style="margin-top:8px">ดูทั้งหมด</button>' : ''}</section>` : '') + (b.length ? `<section class="box"><h3>เครื่องที่ฉันจองไว้</h3><div class="gd-rows">${b.map(x => bookRow(x, 1)).join('')}</div></section>` : '');
-}
+const opsHome = () => dutyHome() + notesHome() + bookHome();
+const notesHome = () => { const n = D.hasOps ? shiftNew() : []; return n.length ? `<section class="box"><h3>กะก่อนฝากไว้ (${n.length})</h3><div class="gd-rows">${n.slice(0, 3).map(shiftRow).join('')}</div>${n.length > 3 ? '<button class="btn ghost sm" data-nav="shift" style="margin-top:8px">ดูทั้งหมด</button>' : ''}</section>` : ''; };
+const bookHome = () => { const b = D.hasOps ? bookUp().filter(x => x.booked_by === S.me.email).slice(0, 3) : []; return b.length ? `<section class="box"><h3>เครื่องที่ฉันจองไว้</h3><div class="gd-rows">${b.map(x => bookRow(x, 1)).join('')}</div></section>` : ''; };
 
 /* ---------- ตารางกะรายเดือน ---------- */
 // กะหมุนรอบ 12 วัน (ทำ 3 หยุด 3): เริ่มนับ 2 ม.ค. 2027 ตามตารางของแผนก
@@ -3242,6 +3241,8 @@ const reviewOf = q => (D.reviews || []).find(r => r.request_id === q.id);
 const canReview = q => D.hasOps && !isOp() && q.status === 'closed' && !!targetOf(q) && (reviewOf(q) ? isAdmin() || reviewOf(q).created_by === S.me.email : canFD(q.machine_no) || [q.reporter, q.assignee, q.closed_by].includes(S.me.email));
 const doneAt = q => q.end_at || q.updated_at;
 const toReview = () => D.hasOps ? D.requests.filter(q => canReview(q) && !reviewOf(q) && Date.now() - new Date(doneAt(q)) < 60 * 864e5) : [];
+// งานที่ฉันแจ้ง / ดูแล / ปิดเอง ที่ยังไม่ได้ประเมินผู้ซ่อม (ใบที่รอยืนยันว่าเครื่องใช้ได้ ให้ยืนยันก่อน)
+const reviewMine = () => toReview().filter(q => [q.reporter, q.assignee, q.closed_by].includes(S.me.email) && !needConfirm(q));
 const rAvg = r => (r.quality + r.speed + r.service) / 3;
 const reviewBox = q => { const r = reviewOf(q); return r ? `<div class="note">ผลประเมิน ${esc(r.target)}: <b>${rAvg(r).toFixed(1)} / 5</b> · คุณภาพ ${r.quality} · เวลา ${r.speed} · บริการ ${r.service}${r.note ? ' · ' + esc(r.note) : ''}</div>` : canReview(q) ? `<div class="note">งานปิดแล้ว · ${esc(targetOf(q))} ทำงานเป็นอย่างไร <button class="btn ghost sm" data-review="${esc(q.id)}">ประเมินผู้ซ่อม</button></div>` : ''; };
 function reviewForm(id) {
@@ -4419,7 +4420,8 @@ function bind() {
   const sn = $('.subnav'), on = sn && sn.querySelector('.chip.on'); if (on) sn.scrollLeft = on.offsetLeft - sn.offsetLeft - 16; const fc = $('.fchips'), fo = fc && fc.querySelector('.chip.on'); if (fo) fc.scrollLeft = fo.offsetLeft - fc.offsetLeft - 16;   // เลื่อนแถบเมนูย่อยไปหาเมนูที่เลือก
   $$('[data-nav]').forEach(b => b.onclick = e => { e.preventDefault(); goNav(b); });
   $$('[data-open]').forEach(r => r.onclick = e => { e.preventDefault(); if (r.dataset.goact) S.goAct = true; openDetail(r.dataset.open); });
-  $$('[data-hometab]').forEach(b => b.onclick = () => { S.tab.home = b.dataset.hometab; render(); $('#homeTasks')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+  $('#hmSentAll') && ($('#hmSentAll').onclick = () => { S.view = 'list'; S.listView = 'list'; S.filter = 'open'; S.q = S.me.email; render(); window.scrollTo(0, 0); });
+  $('#hmPlanAll') && ($('#hmPlanAll').onclick = () => { S.view = 'cal'; S.calView = 'list'; S.calWho = S.me.email; render(); window.scrollTo(0, 0); });
   if (S.goAct && S.view === 'detail') { const a = $('.box.action'); if (a) { S.goAct = false; setTimeout(() => a.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); } }
   $$('[data-filter]').forEach(b => b.onclick = () => { S.filter = b.dataset.filter; render(); });
   $$('[data-kind]').forEach(b => b.onclick = () => { S.docKind = b.dataset.kind; render(); });

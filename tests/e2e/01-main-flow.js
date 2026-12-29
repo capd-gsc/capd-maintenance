@@ -54,7 +54,7 @@ await as('user01@scg.com');await open(B);await p.fill('#poNo','PO-4500123');awai
 await as('user21@scg.com');await open(B);await p.fill('#pvFix','Vendor สอบเทียบ load cell');await p.click('[data-act=close_special]');await W(500);ok((await J(B)).status==='closed','B closed after PO');
 // PM/CAL auto jobs
 const pm=await row("select * from requests where job_type='pmcal' order by machine_no");ok(pm.length===2,'ensure_pmcal_jobs created '+pm.length+' jobs at login');
-await as('user14@scg.com');await p.evaluate(()=>document.querySelector('.tnav [data-nav="home"]').click());await W(200);ok((await p.textContent('#main')).includes('PM / CAL ที่ต้องเริ่มดำเนินการ'),'member sees PM/CAL reminder');
+await as('user14@scg.com');await p.evaluate(()=>document.querySelector('.tnav [data-nav="home"]').click());await W(200);ok(/PM \/ CAL ของฉัน|เริ่มดำเนินการ PM/.test(await p.textContent('#main')),'member sees PM/CAL reminder');
 const P1=pm.find(x=>x.machine_no==='M-01').id;await open(P1);await p.click('[data-act=pm_action]');await W(400);
 await p.fill('#qV0','ZSK Service');await p.fill('#qA0','20000');await p.fill('#mfMemoNo','MEMO-PM-1');await p.setInputFiles('#qF0','quote.pdf');await p.selectOption('#mfApp0','user09@scg.com');await p.click('[data-act=memo_submit]');await W(500);
 await as('user09@scg.com');await open(P1);await p.click('[data-act=memo_approve]');await W(500);
