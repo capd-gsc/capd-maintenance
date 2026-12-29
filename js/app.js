@@ -1691,7 +1691,7 @@ const tsv = rows => rows.map(l => l.map(c => /^[=+\-@]/.test(c) ? ' ' + c : c).j
 const notiClip = qs => `SAPNOTI_BATCH\tRMT\t${qs.length}\r\n` + tsv(qs.map(sapLine));
 async function notiSend(qs) {
   const ok = await copyText(notiClip(qs));
-  toast(ok ? `คัดลอก ${qs.length === 1 ? qs[0].id : qs.length + ' ใบ'} แล้ว · ไปที่ Excel กด Ctrl+Shift+M` : 'คัดลอกไม่ได้ · ลองกดอีกครั้ง'); return ok;
+  toast(ok ? `คัดลอก ${qs.length === 1 ? qs[0].id : qs.length + ' ใบ'} แล้ว · ไปที่ Excel กดปุ่ม 1 รับจากเว็บ (Ctrl+Shift+M)` : 'คัดลอกไม่ได้ · ลองกดอีกครั้ง'); return ok;
 }
 const sapUnit = () => S.sapU === 'FM' ? 'FM' : 'RMT', sapSys = () => sapUnit() === 'FM' ? 'K2' : 'SAP';
 const sapNew = u => D.requests.filter(q => q.status === 'wait_admin' && q.job_type === 'normal' && (!u || q.repair_unit === u)).sort((a, b) => a.created_at < b.created_at ? -1 : 1);
@@ -1710,8 +1710,8 @@ function sapPage() {
   return `<div class="h-row"><h1>แจ้ง SAP / K2</h1><div class="seg" role="group" aria-label="ระบบที่แจ้ง">${[['RMT', 'SAP · RMT'], ['FM', 'K2 · FM']].map(([k, l]) => `<button class="${u === k ? 'on' : ''}" aria-pressed="${u === k}" data-squ="${k}">${l} ${sapNew(k).length + sapNoRef(k).length}</button>`).join('')}</div></div>
     ${a.length || b.length ? `<section class="box sq-go"><div class="btns">${u === 'RMT' ? `<button class="btn" id="sqNoti" ${n ? '' : 'disabled'}>แจ้งใน SAP ทั้งหมด (<span class="sqN">${n}</span> ใบ)</button>` : ''}
       <button class="btn ${u === 'RMT' ? 'ghost' : ''}" id="sqCopy" ${n ? '' : 'disabled'}>คัดลอกไปวางใน Excel${u === 'RMT' ? '' : ` (<span class="sqN">${n}</span> ใบ)`}</button><button class="btn ghost" id="sqXls" ${n ? '' : 'disabled'}>ดาวน์โหลดไฟล์ Excel</button></div>
-      ${u === 'RMT' ? `<ol class="sq-how"><li>กด <b>แจ้งใน SAP</b> แล้วไปที่ไฟล์ Excel กด <b>Ctrl+Shift+M</b> รับรายการ</li><li>กด <b>Ctrl+Shift+N</b> กรอกทีละใบ ตรวจแล้วกด Save ใน SAP เอง แล้วกดซ้ำเพื่อไปใบถัดไป</li><li>กด <b>Ctrl+Shift+B</b> แล้วกลับมาหน้านี้ กด <b>Ctrl+V</b> เลขที่จะเข้าช่องให้</li></ol>
-      <p class="sub">ใช้ครั้งแรก: <a href="sap/SapNotif.bas" download="SapNotif.bas">ดาวน์โหลดมาโคร SapNotif.bas</a> ใส่ในไฟล์ Excel ที่ใช้กับ SAP · ส่วนกรอกใน SAP ยังรอสคริปต์ที่อัดจากคอมโรงงาน ตอนนี้ใช้ได้ในโหมดทดลอง</p>` : '<p class="sub">คัดลอกแล้วไปที่ชีทรับข้อมูล ล้างของเดิม แล้ววางที่ช่อง A1 · ใบละ 1 แถว มีหัวตาราง</p>'}</section>
+      ${u === 'RMT' ? `<ol class="sq-how"><li>กด <b>แจ้งใน SAP</b> แล้วไปที่ไฟล์ Excel ชีต SAP_Notif คลิกปุ่ม <b>1 รับจากเว็บ</b></li><li>คลิกปุ่ม <b>2 กรอกใบถัดไปใน SAP</b> ตรวจแล้วกด Save ใน SAP เอง แล้วคลิกปุ่ม 2 ซ้ำเพื่อเก็บเลขที่และไปใบถัดไป</li><li>ครบแล้วคลิกปุ่ม <b>3 คัดลอกเลขที่กลับเว็บ</b> แล้วกลับมาหน้านี้ กด <b>Ctrl+V</b> เลขที่จะเข้าช่องให้</li></ol>
+      <p class="sub">ปุ่มลัดแทนปุ่ม 1, 2, 3: Ctrl+Shift+M, N, B</p><p class="sub">ใช้ครั้งแรก: <a href="sap/SapNotif.bas" download="SapNotif.bas">ดาวน์โหลดมาโคร SapNotif.bas</a> ใส่ในไฟล์ Excel ที่ใช้กับ SAP · ส่วนกรอกใน SAP ยังรอสคริปต์ที่อัดจากคอมโรงงาน ตอนนี้ใช้ได้ในโหมดทดลอง</p>` : '<p class="sub">คัดลอกแล้วไปที่ชีทรับข้อมูล ล้างของเดิม แล้ววางที่ช่อง A1 · ใบละ 1 แถว มีหัวตาราง</p>'}</section>
     ${sec(a, 'รอแจ้ง ' + sys)}${sec(b, 'ส่งช่างไปแล้ว ยังไม่มีเลขที่')}
     <section class="box sq-back"><h3>ใส่เลขที่ใบแจ้ง</h3><label class="sub" for="sqPaste">พิมพ์ในช่องของแต่ละใบ หรือคัดลอกจาก Excel มาวางตรงนี้ (เลขใบงานในเว็บ กับ เลขที่ ${sys})</label>
       <textarea id="sqPaste" class="inp" rows="3" placeholder="MR-2026-0001	1000123"></textarea><p class="sub" id="sqMsg" role="status"></p>

@@ -10,9 +10,10 @@ Option Explicit
 '
 '   ใช้งาน
 '   - กด "แจ้งใน SAP" หรือ "แจ้งใน SAP ทั้งหมด" ในเว็บ
-'   - Ctrl+Shift+M : รับรายการเข้าชีต SAP_Notif (คอลัมน์ "แจ้ง" = Y คือจะแจ้ง)
-'   - Ctrl+Shift+N : กรอกใบถัดไปใน SAP > ตรวจแล้วกด Save เอง > กดซ้ำ จะเก็บเลขที่แล้วกรอกใบต่อไป
-'   - Ctrl+Shift+B : คัดลอกเลขที่ทั้งหมด กลับไปวาง (Ctrl+V) ในเว็บ หน้า แจ้ง SAP / K2
+'   - แล้วคลิกปุ่มด้านบนของชีต SAP_Notif ตามลำดับ (หรือใช้ปุ่มลัดในวงเล็บ)
+'     1 รับจากเว็บ (Ctrl+Shift+M)            : รับรายการเข้าชีต (คอลัมน์ "แจ้ง" = Y คือจะแจ้ง)
+'     2 กรอกใบถัดไปใน SAP (Ctrl+Shift+N)     : ตรวจแล้วกด Save เอง > กดซ้ำ จะเก็บเลขที่แล้วกรอกใบต่อไป
+'     3 คัดลอกเลขที่กลับเว็บ (Ctrl+Shift+B)   : กลับไปวาง (Ctrl+V) ในเว็บ หน้า แจ้ง SAP / K2
 '   สคริปต์ไม่กด Save ให้ทุกกรณี
 '
 '   ยังไม่ได้ใส่สคริปต์ SAP (SAP_READY = False) : ลองได้ทุกขั้น โดยไม่แตะ SAP
@@ -20,6 +21,9 @@ Option Explicit
 
 Private Const SAP_READY As Boolean = False   ' True เมื่อใส่สคริปต์ใน SAP_FillNotif แล้ว
 Private Const OUT_SHEET As String = "SAP_Notif"
+Private Const BT1 As String = "1  รับจากเว็บ"
+Private Const BT2 As String = "2  กรอกใบถัดไปใน SAP"
+Private Const BT3 As String = "3  คัดลอกเลขที่กลับเว็บ"
 Private Const ST_WAIT As String = "กรอกแล้ว รอ Save"
 Private Const ST_DONE As String = "แจ้งแล้ว"
 Private Const ST_BACK As String = "คัดลอกเลขที่กลับเว็บแล้ว"
@@ -51,6 +55,8 @@ Public Sub SapNotif_Setup()
     Application.OnKey "^+M", "SapNotif.SapNotif_FromClipboard"   ' Ctrl+Shift+M
     Application.OnKey "^+N", "SapNotif.SapNotif_Next"            ' Ctrl+Shift+N
     Application.OnKey "^+B", "SapNotif.SapNotif_CopyBack"        ' Ctrl+Shift+B
+    On Error Resume Next                                         ' ไฟล์ที่ล็อกโครงสร้างไว้: ยังใช้ปุ่มลัดได้
+    ShowSheet OutSheet(False), False
 End Sub
 
 Private Function ReadClip() As String
@@ -72,13 +78,14 @@ Public Sub SapNotif_FromClipboard()
     If Left(ls(0), 13) <> "SAPNOTI_BATCH" Then GoTo NotFound
     Set ws = FindSheet()
     If Not ws Is Nothing Then
+        ShowSheet ws, True
         n = Unsent(ws)
         If n > 0 Then
             If MsgBox("ในชีต " & OUT_SHEET & " มี " & n & " ใบที่กรอกหรือได้เลขที่แล้ว แต่ยังไม่ได้คัดลอกเลขที่กลับเว็บ" & vbCrLf & _
-                      "รับรายการใหม่ทับเลยไหม? (ถ้ายัง ให้กด No แล้วกด Ctrl+Shift+B ก่อน)", vbYesNo + vbExclamation + vbDefaultButton2, OUT_SHEET) <> vbYes Then Exit Sub
+                      "รับรายการใหม่ทับเลยไหม? (ถ้ายัง ให้กด No แล้วกดปุ่ม 3 ก่อน)", vbYesNo + vbExclamation + vbDefaultButton2, OUT_SHEET) <> vbYes Then Exit Sub
         End If
     End If
-    Set ws = OutSheet()
+    Set ws = OutSheet(True)
     r = 3: n = 0
     For i = 1 To UBound(ls)
         t = Split(ls(i), vbTab)
@@ -92,21 +99,27 @@ Public Sub SapNotif_FromClipboard()
         End If
     Next
     ws.Range("A1").Value = "แจ้งซ่อมจากเว็บ " & n & " ใบ - รับเมื่อ " & Format(Now, "dd/mm/yyyy hh:nn") & IIf(SAP_READY, "", "  -  โหมดทดลอง: ยังไม่กรอกใน SAP")
-    ws.Columns("A:S").AutoFit
-    ws.Activate
+    ws.Range("A2:S" & r).Columns.AutoFit            ' ไม่นับข้อความยาวในแถว 1
+    ws.Columns(C_ID).ColumnWidth = 16
+    ws.Columns(C_NO).ColumnWidth = 14
+    ws.Columns(C_ST).ColumnWidth = 26
+    ws.Columns(C_SYM).ColumnWidth = 40
+    ws.Columns(C_FIX).ColumnWidth = 30
+    ShowSheet ws, True
     ws.Range("A3").Select
     MsgBox "รับแล้ว " & n & " ใบ" & vbCrLf & "ใบที่ยังไม่แจ้ง ให้ลบ Y ในคอลัมน์ ""แจ้ง""" & vbCrLf & _
-           "แล้วกด Ctrl+Shift+N เพื่อกรอกใบแรกใน SAP", vbInformation, OUT_SHEET
+           "แล้วกดปุ่ม 2 เพื่อกรอกใบแรกใน SAP", vbInformation, OUT_SHEET
     Exit Sub
 NotFound:
-    MsgBox "ไม่พบข้อมูลจากเว็บซ่อมบำรุง" & vbCrLf & "กดปุ่ม ""แจ้งใน SAP"" ในหน้า แจ้ง SAP / K2 ก่อน แล้วกด Ctrl+Shift+M", vbExclamation, OUT_SHEET
+    MsgBox "ไม่พบข้อมูลจากเว็บซ่อมบำรุง" & vbCrLf & "กดปุ่ม ""แจ้งใน SAP"" ในหน้า แจ้ง SAP / K2 ก่อน แล้วกดปุ่ม 1", vbExclamation, OUT_SHEET
 End Sub
 
 '================ Ctrl+Shift+N : เก็บเลขที่ของใบก่อนหน้า แล้วกรอกใบถัดไป ================
 Public Sub SapNotif_Next()
     Dim ws As Worksheet, r As Long, sNo As String, sSys As String
     Set ws = FindSheet()
-    If ws Is Nothing Then MsgBox "ยังไม่มีรายการ กดปุ่ม ""แจ้งใน SAP"" ในเว็บ แล้วกด Ctrl+Shift+M ก่อน", vbExclamation, OUT_SHEET: Exit Sub
+    If ws Is Nothing Then MsgBox "ยังไม่มีรายการ กดปุ่ม ""แจ้งใน SAP"" ในเว็บ แล้วกดปุ่ม 1 ก่อน", vbExclamation, OUT_SHEET: Exit Sub
+    ShowSheet ws, True
     If SAP_READY Then
         If Not Attach() Then Exit Sub
         sSys = "SAP " & m_ses.Info.SystemName & " / Client " & m_ses.Info.Client
@@ -128,15 +141,14 @@ Public Sub SapNotif_Next()
     End If
 
     r = FindRow(ws, False)
-    If r = 0 Then MsgBox "ไม่มีใบที่รอแจ้งแล้ว" & vbCrLf & "กด Ctrl+Shift+B เพื่อคัดลอกเลขที่ไปวางในเว็บ", vbInformation, OUT_SHEET: Exit Sub
-    ws.Activate
+    If r = 0 Then MsgBox "ไม่มีใบที่รอแจ้งแล้ว" & vbCrLf & "กดปุ่ม 3 เพื่อคัดลอกเลขที่ไปวางในเว็บ", vbInformation, OUT_SHEET: Exit Sub
     ws.Cells(r, C_ID).Select
     If MsgBox("กรอกใบนี้ใน SAP?" & vbCrLf & sSys & vbCrLf & vbCrLf & ws.Cells(r, C_ID).Value & vbCrLf & ws.Cells(r, C_TITLE).Value & vbCrLf & _
               "ความเร่งด่วน " & ws.Cells(r, C_URG).Value & IIf(ws.Cells(r, C_DOWN).Value = "X", " - เครื่องหยุด " & ws.Cells(r, C_DDATE).Value & " " & ws.Cells(r, C_DTIME).Value, "") & _
               vbCrLf & vbCrLf & "(สคริปต์จะไม่กด Save ให้)", vbYesNo + vbQuestion, OUT_SHEET) <> vbYes Then Exit Sub
     If Not SAP_READY Then
         SetSt ws, r, ST_WAIT, 2
-        MsgBox "โหมดทดลอง: ถือว่ากรอกแล้ว" & vbCrLf & "กด Ctrl+Shift+N อีกครั้ง แล้วใส่เลขสมมติเพื่อลองขั้นต่อไป", vbInformation, OUT_SHEET
+        MsgBox "โหมดทดลอง: ถือว่ากรอกแล้ว" & vbCrLf & "กดปุ่ม 2 อีกครั้ง แล้วใส่เลขสมมติเพื่อลองขั้นต่อไป", vbInformation, OUT_SHEET
         Exit Sub
     End If
     On Error GoTo Failed
@@ -155,6 +167,7 @@ Public Sub SapNotif_CopyBack()
     Dim ws As Worksheet, r As Long, n As Long, g As Range
     Set ws = FindSheet()
     If Not ws Is Nothing Then
+        ShowSheet ws, True
         For r = 3 To LastRow(ws)
             If Trim(ws.Cells(r, C_NO).Value) <> "" Then
                 n = n + 1
@@ -276,18 +289,60 @@ Private Function FindSheet() As Worksheet
     Set FindSheet = ThisWorkbook.Worksheets(OUT_SHEET)
 End Function
 
-Private Function OutSheet() As Worksheet
-    Dim ws As Worksheet
+Private Function OutSheet(ByVal bClear As Boolean) As Worksheet
+    Dim ws As Worksheet, bNew As Boolean
     Set ws = FindSheet()
     If ws Is Nothing Then
         Set ws = ThisWorkbook.Worksheets.Add(After:=ThisWorkbook.Worksheets(ThisWorkbook.Worksheets.Count))
         ws.Name = OUT_SHEET
+        bNew = True
     End If
+    Set OutSheet = ws
+    AddButtons ws
+    If Not (bClear Or bNew) Then Exit Function      ' เปิดไฟล์ใหม่: ไม่ลบรายการที่ค้างอยู่
     ws.Cells.Clear
     ws.Cells.NumberFormat = "@"                     ' Text ทั้งชีต : เลขศูนย์นำหน้าไม่หาย และข้อความไม่กลายเป็นสูตร
     ws.Range("A2:S2").Value = Array("เลขใบงานในเว็บ", "เลขที่ SAP", "แจ้ง", "สถานะ", "หน่วยซ่อม", "หัวข้อ", "เลขเครื่อง", "ชื่อเครื่อง", "Serial Number", "สถานที่", _
         "อาการ", "แก้ไขเบื้องต้น", "ความเร่งด่วน", "เครื่องหยุด", "วันที่หยุด", "เวลาหยุด", "ผู้แจ้ง", "วันที่แจ้ง", "เวลาแจ้ง")
     ws.Range("A1:S2").Font.Bold = True
     ws.Range("A2:S2").Interior.Color = RGB(226, 232, 240)
-    Set OutSheet = ws
+    ws.Rows(1).RowHeight = 66                       ' ที่ว่างด้านบนสำหรับปุ่ม
+    ws.Range("A1").VerticalAlignment = xlBottom
+    If bNew Then ws.Range("A1").Value = "กดปุ่ม ""แจ้งใน SAP"" ในเว็บซ่อมบำรุงก่อน แล้วคลิกปุ่ม 1": ws.Columns("A:S").ColumnWidth = 16
 End Function
+
+' ปุ่มคลิกด้านบนของชีต เรียงตามลำดับงาน
+Private Sub AddButtons(ws As Worksheet)
+    AddBtn ws, 1, BT1, 6, 130, "SapNotif_FromClipboard"
+    AddBtn ws, 2, BT2, 146, 190, "SapNotif_Next"
+    AddBtn ws, 3, BT3, 346, 190, "SapNotif_CopyBack"
+End Sub
+
+Private Sub AddBtn(ws As Worksheet, ByVal i As Long, ByVal sText As String, ByVal x As Double, ByVal w As Double, ByVal sMacro As String)
+    Dim o As Object, k As Long
+    For k = 1 To ws.Buttons.Count
+        If ws.Buttons(k).Name = "SapNotifBtn" & i Then Exit Sub
+    Next
+    Set o = ws.Buttons.Add(x, 6, w, 32)
+    o.Name = "SapNotifBtn" & i
+    o.Caption = sText
+    o.OnAction = "SapNotif." & sMacro
+    On Error Resume Next                            ' การตกแต่ง: ไม่ได้ก็ยังกดได้
+    o.Font.Size = 12
+    o.Font.Bold = True
+    o.Placement = 3                                 ' ไม่ขยับตามความกว้างคอลัมน์
+End Sub
+
+' Template ซ่อนชีตที่ไม่ได้ใช้ จึงต้องเปิดก่อนเสมอ
+Private Sub ShowSheet(ws As Worksheet, ByVal bGo As Boolean)
+    If ws.Visible <> xlSheetVisible Then ws.Visible = xlSheetVisible
+    If Not bGo Then Exit Sub
+    ws.Activate
+    On Error Resume Next
+    If Not ActiveWindow.FreezePanes Then            ' ปุ่มและหัวตารางอยู่กับที่เวลาเลื่อน
+        ActiveWindow.ScrollRow = 1
+        ActiveWindow.SplitColumn = 0
+        ActiveWindow.SplitRow = 2
+        ActiveWindow.FreezePanes = True
+    End If
+End Sub
